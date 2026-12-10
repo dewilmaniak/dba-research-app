@@ -86,7 +86,69 @@ function renderSettings() {
   const out = $("#mdl-out");
   if (out) out.onclick = async () => { await api("/auth/mendeley/logout", { method: "POST" }); await loadStatus(); renderSettings(); };
   renderRankStatus(s.rankings);
+  renderConfig();
 }
+
+// ---------- settings editor ----------
+let CONFIG = [];
+const toClear = new Set();
+
+async function renderConfig() {
+  CONFIG = await api("/api/config");
+  toClear.clear();
+  const f = $("#config-form");
+  f.innerHTML = "";
+  for (const c of CONFIG) {
+    const label = document.createElement("label");
+    label.textContent = c.label;
+    label.htmlFor = "cfg-" + c.key;
+    const input = document.createElement("input");
+    input.id = "cfg-" + c.key;
+    input.dataset.key = c.key;
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    if (c.secret) {
+      input.type = "password";
+      input.placeholder = c.set ? `${c.value}  (unchanged)` : "not set";
+    } else {
+      input.value = c.value;
+      input.placeholder = c.default ? `${c.default}  (default)` : "";
+    }
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.textContent = "Clear";
+    clear.disabled = !c.set;
+    clear.onclick = () => {
+      toClear.add(c.key);
+      input.value = "";
+      input.placeholder = "will be cleared on save";
+      clear.disabled = true;
+    };
+    input.oninput = () => toClear.delete(c.key);
+    f.append(label, input, clear);
+  }
+}
+
+$("#config-form").addEventListener("submit", (e) => e.preventDefault());
+$("#config-save").addEventListener("click", async () => {
+  const values = {};
+  for (const input of document.querySelectorAll("#config-form input")) {
+    const c = CONFIG.find((x) => x.key === input.dataset.key);
+    if (c.secret ? input.value.trim() : input.value !== c.value) values[c.key] = input.value;
+  }
+  try {
+    const r = await api("/api/config", { method: "POST", body: { values, clear: [...toClear] } });
+    $("#config-msg").textContent = r.changed.length ? `Saved: ${r.changed.join(", ")}` : "Nothing changed.";
+    STATUS = r.status;
+    await loadStatus();
+    renderSettings();
+  } catch (err) { banner(esc(err.message), true); }
+});
+$("#scopus-test").addEventListener("click", async () => {
+  $("#config-msg").textContent = "Testing…";
+  const r = await api("/api/config/test-scopus", { method: "POST" });
+  $("#config-msg").innerHTML = `<span style="color:var(${r.ok ? "--ok" : "--err"})">${esc(r.message)}</span>`;
+});
 
 function renderRankStatus(r) {
   $("#rank-status").innerHTML = `Loaded: <b>${r.ajg_journals}</b> AJG journals, <b>${r.vhb_journals}</b> VHB journals. Folder: <code>${esc(r.folder)}</code>` +

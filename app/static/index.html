@@ -72,6 +72,14 @@
   <section id="tab-settings" class="panel hidden">
     <h2>Connections</h2>
     <div id="settings-status"></div>
+    <h2>API keys and folders</h2>
+    <p class="muted">Changes are saved to your <code>.env</code> file and take effect immediately. Secret fields show only the last 4 characters; leave them empty to keep the current value.</p>
+    <form id="config-form" class="config"></form>
+    <div class="row">
+      <button id="config-save" class="primary">Save settings</button>
+      <button id="scopus-test" type="button">Test Scopus key</button>
+      <span id="config-msg" class="muted"></span>
+    </div>
     <h2>Journal rankings</h2>
     <p class="muted">Upload the ABS Academic Journal Guide (download it from the Chartered ABS website with your login and save as CSV) and the VHB-JOURQUAL list as CSV. The app needs a journal title column and a rating column; an ISSN column improves matching.</p>
     <div class="row">

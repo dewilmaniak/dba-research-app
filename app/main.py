@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
 import threading
@@ -18,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import mendeley, pdfs, scopus
-from .config import ROOT, settings
+from .config import EDITABLE, ROOT, reload_settings, save_env, settings
 from .db import DB
 from .rankings import AJG_ORDER, VHB_ORDER, Rankings, meets
 
@@ -108,6 +109,55 @@ def status() -> dict:
     }
 
 
+# --- settings editor ---------------------------------------------------------
+
+def _mask(v: str) -> str:
+    return "" if not v else ("•" * 6 + v[-4:] if len(v) > 6 else "•" * len(v))
+
+
+@app.get("/api/config")
+def get_config() -> list[dict]:
+    out = []
+    for key, (label, secret) in EDITABLE.items():
+        val = os.getenv(key, "")
+        effective = "" if secret else str(getattr(settings, key.lower(), "")).replace(str(Path.home()), "~")
+        out.append({"key": key, "label": label, "secret": secret, "set": bool(val),
+                    "value": _mask(val) if secret else val, "default": effective})
+    return out
+
+
+class ConfigUpdate(BaseModel):
+    values: dict[str, str] = {}   # new values; secrets left empty mean "unchanged"
+    clear: list[str] = []         # keys to empty
+
+
+@app.post("/api/config")
+def update_config(body: ConfigUpdate) -> dict:
+    updates = {k: v.strip() for k, v in body.values.items()
+               if not (EDITABLE.get(k, ("", False))[1] and not v.strip())}
+    updates.update({k: "" for k in body.clear})
+    if not updates:
+        return {"changed": [], "status": status()}
+    before = (settings.mendeley_client_id, settings.mendeley_client_secret)
+    try:
+        save_env(updates)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    reload_settings()
+    if (settings.mendeley_client_id, settings.mendeley_client_secret) != before:
+        mendeley.disconnect(db)  # old login belongs to the old Mendeley app
+    return {"changed": sorted(updates), "status": status()}
+
+
+@app.post("/api/config/test-scopus")
+def test_scopus() -> dict:
+    try:
+        res = scopus.search("TITLE(management)", max_results=1)
+    except scopus.ScopusError as exc:
+        return {"ok": False, "message": str(exc)}
+    return {"ok": True, "message": f"Scopus key works ({res['total']:,} test results)."}
+
+
 # --- search -----------------------------------------------------------------
 
 class SearchRequest(BaseModel):
@@ -155,7 +205,7 @@ def search(req: SearchRequest) -> dict:
 
     if req.with_metrics:
         issns = sorted({a["issn"] or a["eissn"] for a in kept if a["issn"] or a["eissn"]})
-        with ThreadPoolExecutor(max_workers=6) as ex:
+        with ThreadPoolExecutor(max_workers=3) as ex:
             metrics = dict(zip(issns, ex.map(lambda i: scopus.journal_metrics(i, db), issns)))
         for a in kept:
             m = metrics.get(a["issn"] or a["eissn"]) or {}

@@ -54,6 +54,8 @@ class DB:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
+            # empty metrics may come from an earlier throttled request: fetch them again
+            c.execute("DELETE FROM serial_metrics WHERE data = '{}'")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:

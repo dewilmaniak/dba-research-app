@@ -99,3 +99,45 @@ def test_open_url_endpoint(monkeypatch):
     assert c.post("/api/open-url", json={"url": "https://doi.org/10.1/x"}).status_code == 200
     assert c.post("/api/open-url", json={"url": "file:///etc/passwd"}).status_code == 400
     assert opened == [("https://doi.org/10.1/x", False)]
+
+
+def test_save_env_and_reload(tmp_path, monkeypatch):
+    from dotenv import dotenv_values
+
+    from app import config
+
+    env = tmp_path / ".env"
+    env.write_text("# comment\nSCOPUS_API_KEY=old\nOTHER=keep\nSCOPUS_API_KEY=dup\n")
+    monkeypatch.setattr(config, "ENV_FILE", env)
+    config.save_env({"SCOPUS_API_KEY": "new123", "LIBRARY_DIR": "~/My Papers",
+                     "LIBRARY_LINK_TEMPLATE": "https://x/#!/s?q={doi}"})
+    text = env.read_text()
+    assert text.startswith("# comment\nSCOPUS_API_KEY=new123\nOTHER=keep\n") and "dup" not in text
+    vals = dotenv_values(env)
+    assert vals["LIBRARY_DIR"] == "~/My Papers" and vals["LIBRARY_LINK_TEMPLATE"] == "https://x/#!/s?q={doi}"
+    config.reload_settings()
+    assert config.settings.scopus_api_key == "new123"
+    assert config.settings.library_dir.name == "My Papers"
+    import pytest
+    with pytest.raises(ValueError):
+        config.save_env({"PORT": "1"})
+
+
+def test_config_endpoints(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import config, main
+
+    env = tmp_path / ".env"
+    env.write_text("MENDELEY_CLIENT_ID=1\nMENDELEY_CLIENT_SECRET=supersecret99\n")
+    monkeypatch.setattr(config, "ENV_FILE", env)
+    config.reload_settings()
+    main.db.kv_set("mendeley_token", {"access_token": "x"})
+    c = TestClient(main.app)
+    cfg = {x["key"]: x for x in c.get("/api/config").json()}
+    assert cfg["MENDELEY_CLIENT_SECRET"]["value"].endswith("et99") and "super" not in cfg["MENDELEY_CLIENT_SECRET"]["value"]
+    # empty secret = unchanged; changing the client ID logs out of Mendeley
+    r = c.post("/api/config", json={"values": {"MENDELEY_CLIENT_SECRET": "", "MENDELEY_CLIENT_ID": "2"}}).json()
+    assert r["changed"] == ["MENDELEY_CLIENT_ID"] and main.db.kv_get("mendeley_token") is None
+    r = c.post("/api/config", json={"clear": ["MENDELEY_CLIENT_SECRET"]}).json()
+    assert config.settings.mendeley_client_secret == "" and r["status"]["mendeley_configured"] is False

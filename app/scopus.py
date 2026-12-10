@@ -1,6 +1,7 @@
 """Scopus Search API and Serial Title API (journal metrics)."""
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import httpx
@@ -107,21 +108,30 @@ def journal_metrics(issn: str, db: DB) -> dict[str, Any]:
     cached = db.get_metrics(issn)
     if cached is not None:
         return cached
-    data: dict[str, Any] = {}
-    try:
-        r = httpx.get(
-            f"{BASE}/serial/title/issn/{issn}",
-            headers=_headers(),
-            params={"view": "STANDARD"},
-            timeout=20,
-        )
+    for attempt in range(4):
+        try:
+            r = httpx.get(
+                f"{BASE}/serial/title/issn/{issn}",
+                headers=_headers(),
+                params={"view": "STANDARD"},
+                timeout=20,
+            )
+        except httpx.HTTPError:
+            return {}
+        if r.status_code == 429:  # per-second throttle: wait and retry
+            time.sleep(1.5 * (attempt + 1))
+            continue
         if r.status_code == 200:
-            entry = r.json()["serial-metadata-response"]["entry"][0]
-            data = parse_serial(entry)
-    except (httpx.HTTPError, KeyError, IndexError, ValueError):
+            try:
+                data = parse_serial(r.json()["serial-metadata-response"]["entry"][0])
+            except (KeyError, IndexError, ValueError):
+                data = {}
+            db.put_metrics(issn, data)
+            return data
+        if r.status_code == 404:  # journal not in the Serial Title API: remember that
+            db.put_metrics(issn, {})
         return {}
-    db.put_metrics(issn, data)
-    return data
+    return {}  # still throttled: not cached, retried on the next search
 
 
 def parse_serial(entry: dict[str, Any]) -> dict[str, Any]:

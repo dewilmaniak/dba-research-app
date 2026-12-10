@@ -34,6 +34,10 @@ Warwick's e-resource conditions forbid systematic downloading (for example scrip
 
    The app detects title, ISSN and rating columns automatically. If several AJG editions are in the file, the right-most rating column is used.
 
+## Changing keys and folders later
+
+Open **Settings → API keys and folders**. Changes are written to `.env` and take effect at once (no restart). Secret fields show only their last 4 characters; leave them empty to keep the value, or click *Clear*. *Test Scopus key* checks the key. Changing the Mendeley client ID or secret signs you out of Mendeley, so sign in again afterwards.
+
 ## Daily use
 
 - **Search** tab: enter keywords (or tick *Advanced Scopus query* to use full Scopus syntax like `TITLE-ABS-KEY("absorptive capacity") AND AUTH(zahra)`), set *Min AJG* to e.g. `3 or better`, and **Save** the articles you want.
