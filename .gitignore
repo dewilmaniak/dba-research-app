@@ -1,0 +1,12 @@
+# secrets
+.env
+# local data (database, tokens, ranking lists, downloads)
+data/*
+!data/rankings/
+data/rankings/*
+!data/rankings/.gitkeep
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
