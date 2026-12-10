@@ -27,6 +27,17 @@ function banner(msg, isErr = false) {
   banner.t = setTimeout(() => b.classList.add("hidden"), isErr ? 12000 : 6000);
 }
 
+// ---------- external links: always open in the real browser (Warwick login lives there) ----------
+function openExternal(url) {
+  return api("/api/open-url", { method: "POST", body: { url } });
+}
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("a[target=_blank]");
+  if (!a || !/^https?:/.test(a.href) || a.href.startsWith(location.origin)) return;
+  e.preventDefault();
+  openExternal(a.href).catch((err) => banner(esc(err.message), true));
+});
+
 // ---------- tabs ----------
 document.querySelectorAll(".tab").forEach((t) =>
   t.addEventListener("click", () => {
@@ -220,11 +231,8 @@ function renderLibrary() {
       };
       act.appendChild(up);
     } else {
-      const open = document.createElement("a");
-      open.href = `/api/library/${encodeURIComponent(a.eid)}/pdf`;
-      open.target = "_blank";
-      open.innerHTML = "<button>Open PDF</button>";
-      act.appendChild(open);
+      btn("Open PDF", () => api(`/api/library/${encodeURIComponent(a.eid)}/open-pdf`, { method: "POST" }), true);
+      btn("Show in Finder", () => api(`/api/library/${encodeURIComponent(a.eid)}/open-pdf?reveal=true`, { method: "POST" }));
       btn(a.goodnotes_path ? "Send to GoodNotes again" : "Send to GoodNotes", async () => {
         const r = await api(`/api/library/${encodeURIComponent(a.eid)}/goodnotes`, { method: "POST" });
         banner(`Copied to <code>${esc(r.path)}</code>. In GoodNotes, import it from that iCloud Drive folder.`);
@@ -266,8 +274,8 @@ async function getPdf(a) {
   if (r.source === "open_access") {
     report(r);
   } else if (r.library_link) {
-    window.open(r.library_link, "_blank");
-    banner("No open-access copy found. Warwick Library opened in a new tab: sign in if asked, then download the PDF. The app will pick it up from your Downloads folder automatically.");
+    await openExternal(r.library_link);
+    banner("No open-access copy found. Warwick Library opened in your browser: sign in if asked, then download the PDF. The app will pick it up from your Downloads folder automatically.");
   } else {
     banner("No DOI for this article. Find it in Warwick Library and use “Attach PDF file…”.", true);
   }

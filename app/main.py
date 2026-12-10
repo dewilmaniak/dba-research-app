@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import logging
+import subprocess
+import sys
 import threading
+import webbrowser
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -233,6 +236,36 @@ def get_pdf(eid: str) -> FileResponse:
     return FileResponse(a["pdf_path"], media_type="application/pdf")
 
 
+def _open_on_mac(target: str, reveal: bool = False) -> None:
+    """Open a URL or file with the Mac's default app (browser, Preview, Finder)."""
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", target] if reveal else ["open", target])
+    else:
+        webbrowser.open(target if "://" in target else Path(target).as_uri())
+
+
+class OpenUrl(BaseModel):
+    url: str
+
+
+@app.post("/api/open-url")
+def open_url(body: OpenUrl) -> dict:
+    """Links open in the real browser, where the Warwick / publisher logins live."""
+    if not body.url.startswith(("https://", "http://")):
+        raise HTTPException(400, "Only web links can be opened.")
+    _open_on_mac(body.url)
+    return {"ok": True}
+
+
+@app.post("/api/library/{eid}/open-pdf")
+def open_pdf(eid: str, reveal: bool = False) -> dict:
+    a = _get(eid)
+    if not a.get("pdf_path") or not Path(a["pdf_path"]).exists():
+        raise HTTPException(404, "No PDF stored")
+    _open_on_mac(a["pdf_path"], reveal=reveal)
+    return {"ok": True}
+
+
 @app.post("/api/scan")
 def scan() -> dict:
     return {"matched": scan_once()}
@@ -336,7 +369,6 @@ def mendeley_logout() -> dict:
 
 def run() -> None:
     import uvicorn
-    import webbrowser
 
     url = f"http://localhost:{settings.port}"
     threading.Timer(1.5, lambda: webbrowser.open(url)).start()

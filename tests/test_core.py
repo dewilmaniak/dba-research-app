@@ -86,3 +86,16 @@ def test_mendeley_body():
     assert body["abstract"] == "Abs" and body["authors"][0]["first_name"] == "David"
     assert body["identifiers"] == {"doi": "10.1/x", "scopus": "2-s2.0-1"}
     assert "AJG 4*" in body["tags"]
+
+
+def test_open_url_endpoint(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    opened = []
+    monkeypatch.setattr(main, "_open_on_mac", lambda t, reveal=False: opened.append((t, reveal)))
+    c = TestClient(main.app)
+    assert c.post("/api/open-url", json={"url": "https://doi.org/10.1/x"}).status_code == 200
+    assert c.post("/api/open-url", json={"url": "file:///etc/passwd"}).status_code == 400
+    assert opened == [("https://doi.org/10.1/x", False)]

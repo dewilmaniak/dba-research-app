@@ -1,0 +1,42 @@
+#!/bin/bash
+# Starts DBA Research in its own window. The app folder is the one containing this .app,
+# or ~/Documents/dba-research-app if the .app was moved (e.g. to /Applications).
+HERE="$(cd "$(dirname "$0")/../../.." && pwd)"
+if [ -f "$HERE/app/desktop.py" ]; then APPDIR="$HERE"; else APPDIR="$HOME/Documents/dba-research-app"; fi
+cd "$APPDIR" || exit 1
+mkdir -p data
+LOG="$APPDIR/data/app.log"
+
+alert() { osascript -e "display alert \"DBA Research\" message \"$1\" as critical" >/dev/null 2>&1; }
+
+if [ ! -x .venv/bin/python ]; then
+  PY=""
+  for c in /opt/homebrew/bin/python3 /usr/local/bin/python3 \
+           /Library/Frameworks/Python.framework/Versions/Current/bin/python3 \
+           "$HOME/.homebrew/bin/python3" /usr/bin/python3; do
+    if [ -x "$c" ] && "$c" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then PY="$c"; break; fi
+  done
+  if [ -z "$PY" ]; then
+    alert "Python 3.10 or newer is needed. Install it with 'brew install python' or from python.org, then open the app again."
+    exit 1
+  fi
+  osascript -e 'display notification "Setting up (first start, about a minute)…" with title "DBA Research"' >/dev/null 2>&1
+  "$PY" -m venv .venv >>"$LOG" 2>&1 || { alert "Could not create the Python environment. See data/app.log."; exit 1; }
+fi
+
+# install / update dependencies only when requirements changed
+STAMP=".venv/.requirements.stamp"
+if [ ! -f "$STAMP" ] || ! cmp -s requirements.txt "$STAMP"; then
+  .venv/bin/pip install -q --upgrade pip >>"$LOG" 2>&1
+  .venv/bin/pip install -q -r requirements.txt >>"$LOG" 2>&1 || { alert "Installing dependencies failed. See data/app.log."; exit 1; }
+  cp requirements.txt "$STAMP"
+fi
+
+if [ ! -f .env ]; then
+  cp .env.example .env
+  alert "Please add your API keys to the .env file (it opens now), then start the app again."
+  open -e .env
+  exit 0
+fi
+
+exec .venv/bin/python -m app.desktop >>"$LOG" 2>&1

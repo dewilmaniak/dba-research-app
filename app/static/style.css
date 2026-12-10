@@ -51,3 +51,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .notes { width: 100%; margin-top: 8px; min-height: 34px; resize: vertical; }
 .kv { display: grid; grid-template-columns: 200px 1fr; gap: 6px 12px; }
 code { font-size: 12px; background: var(--bg); padding: 1px 4px; border-radius: 4px; }
+/* native-app feel inside the desktop window */
+header, nav, button, th, label, .pill, .badges { -webkit-user-select: none; user-select: none; cursor: default; }
+button, a, .tab { cursor: pointer; }

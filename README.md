@@ -8,7 +8,7 @@ A small local web app for finding top-journal articles and keeping them organise
 4. **Save to Mendeley**: metadata (enriched from the Mendeley catalogue, incl. abstract) plus the PDF, filed into a Mendeley folder.
 5. **GoodNotes (optional)**: copies the PDF into an iCloud Drive folder you import into GoodNotes for handwritten notes.
 
-Everything runs on your Mac at `http://localhost:8765`. API keys live only in `.env`, which is never committed.
+Everything runs on your Mac in its own window (**DBA Research.app**, Dock icon, no browser tab). Links to Warwick Library and publishers open in your normal browser, where your logins live; PDFs open in Preview. API keys live only in `.env`, which is never committed.
 
 ## Why downloads are one click per article
 
@@ -17,7 +17,9 @@ Warwick's e-resource conditions forbid systematic downloading (for example scrip
 ## Setup (macOS)
 
 1. Install Python 3.11+ (`brew install python` or from python.org).
-2. Clone this repo and double-click **`start.command`** (or run `./start.command` in Terminal). On first start it creates `.env` from `.env.example` and opens it.
+2. Clone this repo and double-click **`DBA Research.app`** in the repo folder. On first start it sets up Python (about a minute), creates `.env` from `.env.example` and opens it. Tip: drag the app into the Dock (keep the repo in `~/Documents/dba-research-app`, or leave the .app inside the repo folder).
+   - If macOS says the app can't be opened: right-click it → *Open* → *Open* (only needed once).
+   - `start.command` starts the same app in the browser instead (handy for debugging). Logs: `data/app.log`.
 3. Fill in `.env`:
    - `SCOPUS_API_KEY`: your Elsevier key from https://dev.elsevier.com/apikey/manage
    - `MENDELEY_CLIENT_ID` / `MENDELEY_CLIENT_SECRET`: register an app at https://dev.mendeley.com/myapps.html
@@ -25,7 +27,7 @@ Warwick's e-resource conditions forbid systematic downloading (for example scrip
      - Flow: *Authorization code*
    - `UNPAYWALL_EMAIL`: your e-mail address (Unpaywall only asks for it as a contact; no account needed)
    - Folders: `LIBRARY_DIR`, `DOWNLOADS_DIR`, `GOODNOTES_DIR` (defaults are fine)
-4. Start again. The browser opens the app. Click **Sign in to Mendeley** (top right) once.
+4. Open the app again. Click **Sign in to Mendeley** (top right) once.
 5. Under **Settings → Journal rankings**, upload:
    - the **ABS Academic Journal Guide** as CSV (download from charteredabs.org with your login; open the Excel file and *Save As → CSV*)
    - the **VHB-JOURQUAL** list as CSV (file name must contain `vhb`)
