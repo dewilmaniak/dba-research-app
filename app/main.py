@@ -1,0 +1,347 @@
+"""DBA Research App: Scopus search -> Warwick Library -> local PDFs -> Mendeley / GoodNotes."""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import mendeley, pdfs, scopus
+from .config import ROOT, settings
+from .db import DB
+from .rankings import AJG_ORDER, VHB_ORDER, Rankings, meets
+
+log = logging.getLogger("dba")
+db = DB(settings.db_path)
+rankings = Rankings(settings.data_dir / "rankings")
+STATIC = Path(__file__).parent / "static"
+
+
+# --- background watcher for the downloads folder ----------------------------
+
+def process_pdf(article: dict, pdf: Path) -> dict:
+    """After a PDF is stored: optional GoodNotes copy, upload to Mendeley if connected."""
+    db.update(article["eid"], pdf_path=str(pdf), status="pdf")
+    result: dict[str, Any] = {"pdf": str(pdf)}
+    if settings.goodnotes_auto:
+        db.update(article["eid"], goodnotes_path=str(pdfs.send_to_goodnotes(pdf)))
+    if db.kv_get(mendeley.TOKEN_KEY):
+        try:
+            result["mendeley"] = push_to_mendeley(article["eid"])
+        except mendeley.MendeleyError as exc:
+            result["mendeley_error"] = str(exc)
+    return result
+
+
+_scan_lock = threading.Lock()
+
+
+def scan_once() -> list[str]:
+    done = []
+    with _scan_lock:  # the background watcher and the "Check Downloads" button share this
+        for article, path in pdfs.scan_downloads(db.awaiting()):
+            stored = pdfs.store_pdf(path, article)
+            process_pdf(article, stored)
+            done.append(article["eid"])
+            log.info("Matched %s -> %s", path.name, stored.name)
+    return done
+
+
+def watcher(stop: threading.Event) -> None:
+    while not stop.wait(4):
+        try:
+            if db.awaiting():
+                scan_once()
+        except Exception:  # noqa: BLE001 - keep the watcher alive
+            log.exception("download scan failed")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    stop = threading.Event()
+    t = threading.Thread(target=watcher, args=(stop,), daemon=True)
+    t.start()
+    yield
+    stop.set()
+
+
+app = FastAPI(title="DBA Research App", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/", response_class=HTMLResponse)
+def index() -> FileResponse:
+    return FileResponse(STATIC / "index.html")
+
+
+# --- status -----------------------------------------------------------------
+
+@app.get("/api/status")
+def status() -> dict:
+    connected = bool(db.kv_get(mendeley.TOKEN_KEY))
+    return {
+        "scopus": bool(settings.scopus_api_key),
+        "scopus_insttoken": bool(settings.scopus_insttoken),
+        "mendeley_configured": mendeley.configured(),
+        "mendeley_connected": connected,
+        "mendeley_redirect_uri": settings.mendeley_redirect_uri,
+        "mendeley_folder": settings.mendeley_folder,
+        "unpaywall": bool(settings.unpaywall_email),
+        "rankings": rankings.status(),
+        "library_dir": str(settings.library_dir),
+        "downloads_dir": str(settings.downloads_dir),
+        "goodnotes_dir": str(settings.goodnotes_dir),
+        "goodnotes_auto": settings.goodnotes_auto,
+        "ajg_levels": AJG_ORDER,
+        "vhb_levels": VHB_ORDER,
+    }
+
+
+# --- search -----------------------------------------------------------------
+
+class SearchRequest(BaseModel):
+    keywords: str
+    raw: bool = False
+    year_from: int | None = None
+    year_to: int | None = None
+    subject_areas: list[str] = []
+    doc_types: list[str] = ["ar", "re"]
+    min_ajg: str | None = None
+    min_vhb: str | None = None
+    min_citations: int = 0
+    ranked_only: bool = False
+    max_results: int = 100
+    sort: str = "-citedby-count"
+    with_metrics: bool = True
+
+
+@app.post("/api/search")
+def search(req: SearchRequest) -> dict:
+    query = scopus.build_query(req.keywords, req.year_from, req.year_to,
+                               req.subject_areas, req.doc_types, req.raw)
+    try:
+        res = scopus.search(query, max_results=min(req.max_results, 500), sort=req.sort)
+    except scopus.ScopusError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+    saved = {a["eid"]: a for a in db.list()}
+    kept = []
+    for a in res["results"]:
+        a.update(rankings.rate(a))
+        if a["cited_by"] < req.min_citations:
+            continue
+        # A journal passes if it meets the AJG minimum OR the VHB minimum (lists overlap only partly).
+        if req.min_ajg or req.min_vhb:
+            ok_ajg = bool(req.min_ajg) and meets(a["ajg"], req.min_ajg, AJG_ORDER)
+            ok_vhb = bool(req.min_vhb) and meets(a["vhb"], req.min_vhb, VHB_ORDER)
+            if not (ok_ajg or ok_vhb):
+                continue
+        if req.ranked_only and not (a["ajg"] or a["vhb"]):
+            continue
+        a["library_link"] = pdfs.library_link(a["doi"])
+        a["saved"] = a["eid"] in saved
+        kept.append(a)
+
+    if req.with_metrics:
+        issns = sorted({a["issn"] or a["eissn"] for a in kept if a["issn"] or a["eissn"]})
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            metrics = dict(zip(issns, ex.map(lambda i: scopus.journal_metrics(i, db), issns)))
+        for a in kept:
+            m = metrics.get(a["issn"] or a["eissn"]) or {}
+            a["citescore"], a["sjr"], a["snip"] = m.get("citescore"), m.get("sjr"), m.get("snip")
+
+    return {"query": query, "total": res["total"], "fetched": len(res["results"]), "results": kept}
+
+
+# --- library ----------------------------------------------------------------
+
+def _enrich(a: dict) -> dict:
+    a["library_link"] = pdfs.library_link(a.get("doi"))
+    a["pdf_exists"] = bool(a.get("pdf_path") and Path(a["pdf_path"]).exists())
+    return a
+
+
+@app.get("/api/library")
+def library() -> list[dict]:
+    return [_enrich(a) for a in db.list()]
+
+
+@app.post("/api/library")
+def add_to_library(article: dict) -> dict:
+    if not article.get("eid"):
+        raise HTTPException(400, "eid missing")
+    db.add_article(article)
+    return _enrich(db.get(article["eid"]))
+
+
+def _get(eid: str) -> dict:
+    a = db.get(eid)
+    if not a:
+        raise HTTPException(404, "Article not in library")
+    return a
+
+
+@app.delete("/api/library/{eid}")
+def remove(eid: str) -> dict:
+    db.delete(eid)
+    return {"ok": True}
+
+
+@app.post("/api/library/{eid}/fetch")
+def fetch_pdf(eid: str) -> dict:
+    """Try an open-access copy first; otherwise mark as waiting for a browser download."""
+    a = _get(eid)
+    path = pdfs.download_open_access(a)
+    if path:
+        return {"source": "open_access", **process_pdf(a, path), "article": _enrich(db.get(eid))}
+    db.update(eid, status="awaiting_pdf", awaiting_since=time.time())
+    return {"source": "library", "library_link": pdfs.library_link(a.get("doi")), "article": _enrich(db.get(eid))}
+
+
+@app.post("/api/library/{eid}/cancel-wait")
+def cancel_wait(eid: str) -> dict:
+    a = _get(eid)
+    db.update(eid, status="pdf" if a.get("pdf_path") else "shortlisted")
+    return _enrich(db.get(eid))
+
+
+@app.post("/api/library/{eid}/upload")
+async def upload_pdf(eid: str, file: UploadFile = File(...)) -> dict:
+    a = _get(eid)
+    tmp = settings.data_dir / f"upload_{int(time.time())}.pdf"
+    tmp.write_bytes(await file.read())
+    if not pdfs.is_pdf(tmp):
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(400, "That file is not a PDF.")
+    stored = pdfs.store_pdf(tmp, a)
+    return {**process_pdf(a, stored), "article": _enrich(db.get(eid))}
+
+
+@app.get("/api/library/{eid}/pdf")
+def get_pdf(eid: str) -> FileResponse:
+    a = _get(eid)
+    if not a.get("pdf_path") or not Path(a["pdf_path"]).exists():
+        raise HTTPException(404, "No PDF stored")
+    return FileResponse(a["pdf_path"], media_type="application/pdf")
+
+
+@app.post("/api/scan")
+def scan() -> dict:
+    return {"matched": scan_once()}
+
+
+def push_to_mendeley(eid: str) -> dict:
+    a = db.get(eid)
+    client = mendeley.Client(db)
+    doc_id = a.get("mendeley_id")
+    if not doc_id:
+        doc = client.create_document(a)
+        doc_id = doc["id"]
+        db.update(eid, mendeley_id=doc_id)
+        if settings.mendeley_folder:
+            client.add_to_folder(client.folder_id(settings.mendeley_folder), doc_id)
+    file_uploaded = False
+    if a.get("pdf_path") and Path(a["pdf_path"]).exists() and not db.kv_get(f"mendeley_file:{eid}"):
+        client.attach_file(doc_id, Path(a["pdf_path"]))
+        db.kv_set(f"mendeley_file:{eid}", True)
+        file_uploaded = True
+    return {"document_id": doc_id, "file_uploaded": file_uploaded}
+
+
+@app.post("/api/library/{eid}/mendeley")
+def to_mendeley(eid: str) -> dict:
+    _get(eid)
+    try:
+        res = push_to_mendeley(eid)
+    except mendeley.NotConnected as exc:
+        raise HTTPException(401, str(exc)) from exc
+    except mendeley.MendeleyError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return {**res, "article": _enrich(db.get(eid))}
+
+
+@app.post("/api/library/{eid}/goodnotes")
+def to_goodnotes(eid: str) -> dict:
+    a = _get(eid)
+    if not a.get("pdf_path") or not Path(a["pdf_path"]).exists():
+        raise HTTPException(400, "Store the PDF first.")
+    dest = pdfs.send_to_goodnotes(Path(a["pdf_path"]))
+    db.update(eid, goodnotes_path=str(dest))
+    return {"path": str(dest), "article": _enrich(db.get(eid))}
+
+
+class NotesBody(BaseModel):
+    notes: str
+
+
+@app.post("/api/library/{eid}/notes")
+def save_notes(eid: str, body: NotesBody) -> dict:
+    _get(eid)
+    db.update(eid, notes=body.notes)
+    return _enrich(db.get(eid))
+
+
+# --- rankings ---------------------------------------------------------------
+
+@app.post("/api/rankings/upload")
+async def upload_ranking(kind: str, file: UploadFile = File(...)) -> dict:
+    if kind not in ("ajg", "vhb"):
+        raise HTTPException(400, "kind must be ajg or vhb")
+    name = f"{kind}_{Path(file.filename or 'list').stem}.csv"
+    (rankings.folder / name).write_bytes(await file.read())
+    rankings.reload()
+    return rankings.status()
+
+
+@app.post("/api/rankings/reload")
+def reload_rankings() -> dict:
+    rankings.reload()
+    return rankings.status()
+
+
+# --- Mendeley login -----------------------------------------------------------
+
+@app.get("/auth/mendeley")
+def mendeley_login() -> RedirectResponse:
+    try:
+        return RedirectResponse(mendeley.authorize_url(db))
+    except mendeley.MendeleyError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/auth/mendeley/callback")
+def mendeley_callback(code: str = "", state: str = "", error: str = "") -> RedirectResponse:
+    if error or not code:
+        return RedirectResponse(f"/?mendeley=error&msg={error or 'no_code'}")
+    try:
+        mendeley.handle_callback(db, code, state)
+    except mendeley.MendeleyError:
+        return RedirectResponse("/?mendeley=error")
+    return RedirectResponse("/?mendeley=connected")
+
+
+@app.post("/auth/mendeley/logout")
+def mendeley_logout() -> dict:
+    mendeley.disconnect(db)
+    return {"ok": True}
+
+
+def run() -> None:
+    import uvicorn
+    import webbrowser
+
+    url = f"http://localhost:{settings.port}"
+    threading.Timer(1.5, lambda: webbrowser.open(url)).start()
+    uvicorn.run(app, host="127.0.0.1", port=settings.port)
+
+
+if __name__ == "__main__":
+    run()

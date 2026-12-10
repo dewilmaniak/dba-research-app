@@ -1,0 +1,301 @@
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let STATUS = {};
+let LIB = [];
+let lastResults = [];
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    headers: opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {},
+    ...opts,
+    body: opts.body && !(opts.body instanceof FormData) ? JSON.stringify(opts.body) : opts.body,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const err = new Error(data.detail || `Request failed (${r.status})`);
+    err.status = r.status;
+    throw err;
+  }
+  return data;
+}
+
+function banner(msg, isErr = false) {
+  const b = $("#banner");
+  b.innerHTML = msg;
+  b.className = "banner" + (isErr ? " err" : "");
+  clearTimeout(banner.t);
+  banner.t = setTimeout(() => b.classList.add("hidden"), isErr ? 12000 : 6000);
+}
+
+// ---------- tabs ----------
+document.querySelectorAll(".tab").forEach((t) =>
+  t.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+    document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("hidden", p.id !== "tab-" + t.dataset.tab));
+    if (t.dataset.tab === "library") loadLibrary();
+    if (t.dataset.tab === "settings") renderSettings();
+  })
+);
+
+// ---------- status / login prompts ----------
+async function loadStatus() {
+  STATUS = await api("/api/status");
+  const c = $("#connections");
+  const parts = [];
+  parts.push(STATUS.scopus ? '<span class="pill ok">Scopus</span>' : '<span class="pill err" title="Set SCOPUS_API_KEY in .env">Scopus key missing</span>');
+  if (!STATUS.mendeley_configured) parts.push('<span class="pill grey" title="Set MENDELEY_CLIENT_ID and MENDELEY_CLIENT_SECRET in .env">Mendeley not set up</span>');
+  else if (STATUS.mendeley_connected) parts.push('<span class="pill ok">Mendeley</span>');
+  else parts.push('<a class="pill warn" href="/auth/mendeley">Sign in to Mendeley</a>');
+  c.innerHTML = parts.join("");
+
+  for (const [id, levels] of [["#min-ajg", STATUS.ajg_levels], ["#min-vhb", STATUS.vhb_levels]]) {
+    const sel = $(id);
+    if (sel.options.length === 1) levels.forEach((l) => sel.add(new Option(l + (l === levels[0] ? "" : " or better"), l)));
+  }
+  const r = STATUS.rankings;
+  if (!r.ajg_journals && !r.vhb_journals) {
+    $("#search-info").innerHTML = 'No journal ranking lists loaded yet. Add them under <a href="#" onclick="document.querySelector(\'[data-tab=settings]\').click();return false">Settings</a> to filter by AJG / VHB.';
+  }
+}
+
+function renderSettings() {
+  const s = STATUS;
+  const yes = (b, ok = "OK", no = "missing") => `<span class="pill ${b ? "ok" : "err"}">${b ? ok : no}</span>`;
+  $("#settings-status").innerHTML = `
+    <div class="kv">
+      <div>Scopus API key</div><div>${yes(s.scopus, "set", "missing: SCOPUS_API_KEY")}</div>
+      <div>Scopus Insttoken</div><div>${s.scopus_insttoken ? yes(true, "set") : '<span class="pill grey">not set (abstracts unavailable)</span>'}</div>
+      <div>Mendeley app</div><div>${yes(s.mendeley_configured, "configured", "missing: MENDELEY_CLIENT_ID / SECRET")} <span class="muted">Redirect URL: <code>${esc(s.mendeley_redirect_uri)}</code></span></div>
+      <div>Mendeley login</div><div>${s.mendeley_connected ? yes(true, "connected") + ' <button id="mdl-out">Disconnect</button>' : s.mendeley_configured ? '<a href="/auth/mendeley">Sign in to Mendeley</a>' : "–"} <span class="muted">Folder: ${esc(s.mendeley_folder)}</span></div>
+      <div>Unpaywall (open access)</div><div>${s.unpaywall ? yes(true, "on") : '<span class="pill grey">off: set UNPAYWALL_EMAIL</span>'}</div>
+      <div>PDF library folder</div><div><code>${esc(s.library_dir)}</code></div>
+      <div>Watched downloads</div><div><code>${esc(s.downloads_dir)}</code></div>
+      <div>GoodNotes folder</div><div><code>${esc(s.goodnotes_dir)}</code> ${s.goodnotes_auto ? '<span class="pill ok">auto</span>' : '<span class="pill grey">manual</span>'}</div>
+    </div>`;
+  const out = $("#mdl-out");
+  if (out) out.onclick = async () => { await api("/auth/mendeley/logout", { method: "POST" }); await loadStatus(); renderSettings(); };
+  renderRankStatus(s.rankings);
+}
+
+function renderRankStatus(r) {
+  $("#rank-status").innerHTML = `Loaded: <b>${r.ajg_journals}</b> AJG journals, <b>${r.vhb_journals}</b> VHB journals. Folder: <code>${esc(r.folder)}</code>` +
+    (r.errors.length ? `<br><span style="color:var(--err)">${r.errors.map(esc).join("<br>")}</span>` : "");
+}
+
+for (const kind of ["ajg", "vhb"]) {
+  $(`#${kind}-file`).addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const fd = new FormData();
+    fd.append("file", f);
+    try {
+      const r = await api(`/api/rankings/upload?kind=${kind}`, { method: "POST", body: fd });
+      renderRankStatus(r);
+      await loadStatus();
+    } catch (err) { banner(esc(err.message), true); }
+  });
+}
+
+// ---------- search ----------
+$("#search-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = e.submitter;
+  btn.disabled = true;
+  $("#search-info").textContent = "Searching Scopus…";
+  const subj = $("#subj").value;
+  try {
+    const res = await api("/api/search", {
+      method: "POST",
+      body: {
+        keywords: $("#q").value,
+        raw: $("#raw").checked,
+        year_from: +$("#yf").value || null,
+        year_to: +$("#yt").value || null,
+        subject_areas: subj ? subj.split(",") : [],
+        min_ajg: $("#min-ajg").value || null,
+        min_vhb: $("#min-vhb").value || null,
+        min_citations: +$("#min-cit").value || 0,
+        ranked_only: $("#ranked-only").checked,
+        max_results: +$("#max").value,
+        sort: $("#sort").value,
+      },
+    });
+    lastResults = res.results;
+    $("#search-info").innerHTML = `${res.total.toLocaleString()} results in Scopus, ${res.fetched} fetched, <b>${res.results.length}</b> after filters. <span class="muted">Query: <code>${esc(res.query)}</code></span>`;
+    renderResults();
+  } catch (err) {
+    $("#search-info").textContent = "";
+    banner(esc(err.message), true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+const rankPill = (v) => (v ? `<span class="pill">${esc(v)}</span>` : '<span class="muted">–</span>');
+
+function renderResults() {
+  const tb = $("#results tbody");
+  $("#results").classList.toggle("hidden", !lastResults.length);
+  tb.innerHTML = lastResults.map((a, i) => `
+    <tr>
+      <td><div class="t">${esc(a.title)}</div>
+        <div class="muted">${esc((a.authors || []).join("; "))}${a.authors?.length ? " et al." : ""} · ${a.year ?? ""}
+        ${a.doi ? ` · <a href="https://doi.org/${esc(a.doi)}" target="_blank">DOI</a>` : ""}
+        ${a.scopus_url ? ` · <a href="${esc(a.scopus_url)}" target="_blank">Scopus</a>` : ""}
+        ${a.library_link ? ` · <a href="${esc(a.library_link)}" target="_blank">Warwick Library</a>` : ""}
+        ${a.open_access ? ' · <span class="pill ok">Open access</span>' : ""}</div></td>
+      <td>${esc(a.journal)}</td>
+      <td>${rankPill(a.ajg)}</td>
+      <td>${rankPill(a.vhb)}</td>
+      <td class="num">${a.citescore ?? "–"}</td>
+      <td class="num">${a.cited_by}</td>
+      <td><button data-i="${i}" ${a.saved ? "disabled" : ""}>${a.saved ? "Saved" : "+ Save"}</button></td>
+    </tr>`).join("");
+  tb.querySelectorAll("button[data-i]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const a = lastResults[+b.dataset.i];
+      await api("/api/library", { method: "POST", body: a });
+      a.saved = true;
+      b.disabled = true;
+      b.textContent = "Saved";
+      refreshCount();
+    })
+  );
+}
+
+// ---------- library ----------
+async function refreshCount() {
+  LIB = await api("/api/library");
+  $("#lib-count").textContent = LIB.length || "";
+}
+
+async function loadLibrary() {
+  await refreshCount();
+  renderLibrary();
+}
+
+function statusBadges(a) {
+  const b = [];
+  if (a.ajg) b.push(`<span class="pill">AJG ${esc(a.ajg)}</span>`);
+  if (a.vhb) b.push(`<span class="pill">VHB ${esc(a.vhb)}</span>`);
+  if (a.status === "awaiting_pdf") b.push('<span class="pill warn">Waiting for download…</span>');
+  if (a.pdf_exists) b.push('<span class="pill ok">PDF</span>');
+  if (a.mendeley_id) b.push('<span class="pill ok">Mendeley</span>');
+  if (a.goodnotes_path) b.push('<span class="pill ok">GoodNotes</span>');
+  return b.join("");
+}
+
+function renderLibrary() {
+  const q = $("#lib-filter").value.toLowerCase();
+  const box = $("#library");
+  box.innerHTML = "";
+  const items = LIB.filter((a) => !q || `${a.title} ${a.journal} ${a.authors} ${a.notes}`.toLowerCase().includes(q));
+  if (!items.length) box.innerHTML = '<p class="muted">Nothing saved yet. Save articles from the Search tab.</p>';
+  for (const a of items) {
+    const el = $("#lib-item").content.firstElementChild.cloneNode(true);
+    $(".title", el).textContent = a.title;
+    $(".meta", el).innerHTML = `${esc(a.authors)} · ${a.year ?? ""} · <i>${esc(a.journal)}</i> · cited ${a.cited_by}` +
+      (a.doi ? ` · <a href="https://doi.org/${esc(a.doi)}" target="_blank">DOI</a>` : "");
+    $(".badges", el).innerHTML = statusBadges(a);
+    const act = $(".actions", el);
+    const btn = (label, fn, primary = false) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      if (primary) b.className = "primary";
+      b.onclick = async () => { b.disabled = true; try { await fn(); } catch (err) { handleErr(err); } finally { b.disabled = false; } };
+      act.appendChild(b);
+      return b;
+    };
+    if (!a.pdf_exists) {
+      btn("Get PDF", () => getPdf(a), true);
+      if (a.status === "awaiting_pdf") btn("Stop waiting", async () => { await api(`/api/library/${encodeURIComponent(a.eid)}/cancel-wait`, { method: "POST" }); loadLibrary(); });
+      const up = document.createElement("label");
+      up.innerHTML = '<button type="button">Attach PDF file…</button><input type="file" accept="application/pdf" class="hidden">';
+      $("button", up).onclick = () => $("input", up).click();
+      $("input", up).onchange = async (e) => {
+        const fd = new FormData();
+        fd.append("file", e.target.files[0]);
+        try { const r = await api(`/api/library/${encodeURIComponent(a.eid)}/upload`, { method: "POST", body: fd }); report(r); } catch (err) { handleErr(err); }
+        loadLibrary();
+      };
+      act.appendChild(up);
+    } else {
+      const open = document.createElement("a");
+      open.href = `/api/library/${encodeURIComponent(a.eid)}/pdf`;
+      open.target = "_blank";
+      open.innerHTML = "<button>Open PDF</button>";
+      act.appendChild(open);
+      btn(a.goodnotes_path ? "Send to GoodNotes again" : "Send to GoodNotes", async () => {
+        const r = await api(`/api/library/${encodeURIComponent(a.eid)}/goodnotes`, { method: "POST" });
+        banner(`Copied to <code>${esc(r.path)}</code>. In GoodNotes, import it from that iCloud Drive folder.`);
+        loadLibrary();
+      });
+    }
+    if (a.library_link) {
+      const l = document.createElement("a");
+      l.href = a.library_link; l.target = "_blank"; l.innerHTML = "<button>Warwick Library</button>";
+      act.appendChild(l);
+    }
+    btn(a.mendeley_id ? "Sync to Mendeley" : "Add to Mendeley", async () => {
+      const r = await api(`/api/library/${encodeURIComponent(a.eid)}/mendeley`, { method: "POST" });
+      banner(r.file_uploaded ? "Saved in Mendeley with PDF." : "Saved in Mendeley.");
+      loadLibrary();
+    });
+    btn("Remove", async () => { if (confirm("Remove from library? (the PDF file stays on disk)")) { await api(`/api/library/${encodeURIComponent(a.eid)}`, { method: "DELETE" }); loadLibrary(); } });
+    const notes = $(".notes", el);
+    notes.value = a.notes || "";
+    notes.onchange = () => api(`/api/library/${encodeURIComponent(a.eid)}/notes`, { method: "POST", body: { notes: notes.value } });
+    box.appendChild(el);
+  }
+}
+
+function handleErr(err) {
+  if (err.status === 401) banner('Mendeley needs you to sign in. <a href="/auth/mendeley">Sign in to Mendeley</a>', true);
+  else banner(esc(err.message), true);
+}
+
+function report(r) {
+  let msg = `PDF saved as <code>${esc(r.pdf?.split("/").pop())}</code>.`;
+  if (r.mendeley) msg += " Uploaded to Mendeley.";
+  if (r.mendeley_error) msg += ` Mendeley: ${esc(r.mendeley_error)}`;
+  banner(msg);
+}
+
+async function getPdf(a) {
+  const r = await api(`/api/library/${encodeURIComponent(a.eid)}/fetch`, { method: "POST" });
+  if (r.source === "open_access") {
+    report(r);
+  } else if (r.library_link) {
+    window.open(r.library_link, "_blank");
+    banner("No open-access copy found. Warwick Library opened in a new tab: sign in if asked, then download the PDF. The app will pick it up from your Downloads folder automatically.");
+  } else {
+    banner("No DOI for this article. Find it in Warwick Library and use “Attach PDF file…”.", true);
+  }
+  loadLibrary();
+}
+
+$("#lib-filter").addEventListener("input", renderLibrary);
+$("#scan-btn").addEventListener("click", async () => {
+  const r = await api("/api/scan", { method: "POST" });
+  banner(r.matched.length ? `Matched ${r.matched.length} new PDF(s).` : "No new matching PDFs in your Downloads folder.");
+  loadLibrary();
+});
+
+// poll while something is waiting for a download
+setInterval(async () => {
+  if (!LIB.some((a) => a.status === "awaiting_pdf")) return;
+  const before = LIB.filter((a) => a.pdf_exists).length;
+  await refreshCount();
+  if (LIB.filter((a) => a.pdf_exists).length > before) banner("New PDF picked up from Downloads.");
+  if (!$("#tab-library").classList.contains("hidden")) renderLibrary();
+}, 5000);
+
+// ---------- boot ----------
+(async () => {
+  const p = new URLSearchParams(location.search);
+  if (p.get("mendeley") === "connected") banner("Mendeley connected.");
+  if (p.get("mendeley") === "error") banner("Mendeley sign-in failed. Check the client ID/secret and redirect URL in Settings.", true);
+  if (p.has("mendeley")) history.replaceState({}, "", "/");
+  await loadStatus();
+  await refreshCount();
+})();

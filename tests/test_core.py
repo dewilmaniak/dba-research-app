@@ -1,0 +1,88 @@
+from pathlib import Path
+
+from app import scopus
+from app.mendeley import _split_author, document_body
+from app.pdfs import library_link, match_article, pdf_filename
+from app.rankings import AJG_ORDER, VHB_ORDER, load_csv, meets, norm_title
+
+
+def test_build_query():
+    q = scopus.build_query("dynamic capabilities", 2015, 2024, ["BUSI"], ["ar"])
+    assert q == ("TITLE-ABS-KEY(dynamic capabilities) AND PUBYEAR > 2014 AND PUBYEAR < 2025 "
+                 "AND (SUBJAREA(BUSI)) AND (DOCTYPE(ar)) AND SRCTYPE(j)")
+    assert scopus.build_query("AUTH(teece)", raw=True).startswith("AUTH(teece) AND")
+
+
+def test_parse_entry():
+    e = {"eid": "2-s2.0-1", "prism:doi": "10.5465/AMJ.2020.1", "dc:title": "T",
+         "dc:creator": "Teece D.J.", "prism:coverDate": "2021-03-01",
+         "prism:publicationName": "Academy of Management Journal", "prism:issn": "00014273",
+         "citedby-count": "42", "openaccess": "1",
+         "link": [{"@ref": "scopus", "@href": "https://scopus/x"}]}
+    a = scopus.parse_entry(e)
+    assert a["doi"] == "10.5465/amj.2020.1"
+    assert a["issn"] == "0001-4273" and a["year"] == 2021 and a["cited_by"] == 42
+    assert a["open_access"] is True and a["scopus_url"] == "https://scopus/x"
+
+
+def test_parse_serial():
+    entry = {"dc:title": "AMJ",
+             "SJRList": {"SJR": [{"@year": "2025", "$": "10.781"}]},
+             "SNIPList": {"SNIP": [{"@year": "2025", "$": "3.994"}]},
+             "citeScoreYearInfoList": {"citeScoreCurrentMetric": "19.8"}}
+    assert scopus.parse_serial(entry) == {"title": "AMJ", "citescore": 19.8, "sjr": 10.781, "snip": 3.994}
+
+
+def test_rankings_csv(tmp_path: Path):
+    p = tmp_path / "ajg.csv"
+    p.write_text("Some header line\nField,Journal Title,ISSN,AJG 2021,AJG 2024\n"
+                 "GEN MAN,Academy of Management Journal,0001-4273,4*,4*\n"
+                 "ENT-SBM,Journal of Small Business Management,0047-2778,3,3\n"
+                 "X,The Journal of Nonsense & Things,,1,\n", encoding="utf-8")
+    rl = load_csv(p, "ajg")
+    assert rl.lookup(["0001-4273"], None) == "4*"
+    assert rl.lookup([None], "Journal of Small Business Management") == "3"
+    assert rl.lookup([], "Journal of Nonsense and Things") is None  # empty newest rating
+
+
+def test_vhb_semicolon(tmp_path: Path):
+    p = tmp_path / "vhb.csv"
+    p.write_text("Zeitschrift;ISSN;Rating\nStrategic Management Journal;0143-2095;A+\n", encoding="cp1252")
+    assert load_csv(p, "vhb").lookup(["0143-2095"], None) == "A+"
+
+
+def test_meets():
+    assert meets("4*", "3", AJG_ORDER) and meets("3", "3", AJG_ORDER) and not meets("2", "3", AJG_ORDER)
+    assert not meets(None, "3", AJG_ORDER) and meets(None, None, AJG_ORDER)
+    assert meets("A+", "A", VHB_ORDER) and not meets("B", "A", VHB_ORDER)
+    assert norm_title("The Journal of X & Y") == "journal of x and y"
+
+
+def test_pdf_filename():
+    a = {"authors": "Teece D.J.", "year": 2021, "title": "Dynamic capabilities: a review!"}
+    assert pdf_filename(a) == "Teece_2021_Dynamic_capabilities_a_review.pdf"
+    assert pdf_filename({"authors": "van der Berg A.", "year": None, "title": "X"}) == "van_der_Berg_nd_X.pdf"
+    assert pdf_filename({"authors": "Müller, Hans", "year": 2020, "title": "Y"}) == "Muller_2020_Y.pdf"
+
+
+def test_match_by_filename(tmp_path: Path):
+    p = tmp_path / "amj.2020.1234.pdf"
+    p.write_bytes(b"not really a pdf")
+    cands = [{"doi": "10.5465/other.1", "title": "x"}, {"doi": "10.5465/amj.2020.1234", "title": "y"}]
+    assert match_article(p, cands) == cands[1]
+
+
+def test_library_link():
+    assert library_link("10.1/a b") == "https://warwick.summon.serialssolutions.com/#!/search?q=10.1%2Fa%20b"
+    assert library_link(None) is None
+
+
+def test_mendeley_body():
+    assert _split_author("Teece D.J.") == {"first_name": "D.J.", "last_name": "Teece"}
+    assert _split_author("Smith, John") == {"first_name": "John", "last_name": "Smith"}
+    body = document_body({"title": "T", "authors": "Teece D.J.", "doi": "10.1/x", "year": 2020,
+                          "journal": "AMJ", "ajg": "4*", "eid": "2-s2.0-1"},
+                         {"abstract": "Abs", "authors": [{"first_name": "David", "last_name": "Teece"}]})
+    assert body["abstract"] == "Abs" and body["authors"][0]["first_name"] == "David"
+    assert body["identifiers"] == {"doi": "10.1/x", "scopus": "2-s2.0-1"}
+    assert "AJG 4*" in body["tags"]
