@@ -60,10 +60,6 @@ async function loadStatus() {
   else parts.push('<a class="pill warn" href="/auth/mendeley">Sign in to Mendeley</a>');
   c.innerHTML = parts.join("");
 
-  for (const [id, levels] of [["#min-ajg", STATUS.ajg_levels], ["#min-vhb", STATUS.vhb_levels]]) {
-    const sel = $(id);
-    if (sel.options.length === 1) levels.forEach((l) => sel.add(new Option(l + (l === levels[0] ? "" : " or better"), l)));
-  }
   const r = STATUS.rankings;
   if (!r.ajg_journals && !r.vhb_journals) {
     $("#search-info").innerHTML = 'No journal ranking lists loaded yet. Add them under <a href="#" onclick="document.querySelector(\'[data-tab=settings]\').click();return false">Settings</a> to filter by AJG / VHB.';
@@ -188,15 +184,14 @@ $("#search-form").addEventListener("submit", async (e) => {
         year_from: +$("#yf").value || null,
         year_to: +$("#yt").value || null,
         subject_areas: subj ? subj.split(",") : [],
-        min_ajg: $("#min-ajg").value || null,
-        min_vhb: $("#min-vhb").value || null,
+        min_quality: QUALITY,
+        quality_source: $("#q-src").value,
         min_citations: +$("#min-cit").value || 0,
-        ranked_only: $("#ranked-only").checked,
         max_results: +$("#max").value,
       },
     });
     lastResults = res.results;
-    $("#search-info").innerHTML = `${res.total.toLocaleString()} results in Scopus, ${res.fetched} fetched, <b>${res.results.length}</b> after filters. <span class="muted">Query: <code>${esc(res.query)}</code></span>`;
+    lastQuery = res;
     renderResults();
   } catch (err) {
     $("#search-info").textContent = "";
@@ -208,10 +203,58 @@ $("#search-form").addEventListener("submit", async (e) => {
 
 const rankPill = (v) => (v ? `<span class="pill">${esc(v)}</span>` : '<span class="muted">–</span>');
 
+// ---------- journal quality filter (instant, no new search) ----------
+let QUALITY = +(localStorage.getItem("quality") || 0);
+let lastQuery = null;
+const AJG_LVL = { "4*": 5, "4": 4, "3": 3, "2": 2, "1": 1 };
+const VHB_LVL = { "A+": 5, "A": 4, "B": 3, "C": 2, "D": 1 };
+const MEANING = { 1: "AJG 1 / VHB D", 2: "AJG 2 / VHB C", 3: "AJG 3 / VHB B", 4: "AJG 4 / VHB A", 5: "AJG 4* / VHB A+" };
+function qualityLevel(a, src = $("#q-src").value) {
+  const l = [];
+  if (src !== "vhb") l.push(AJG_LVL[a.ajg] || 0);
+  if (src !== "ajg") l.push(VHB_LVL[a.vhb] || 0);
+  return Math.max(0, ...l);
+}
+function setQuality(q) {
+  QUALITY = q;
+  localStorage.setItem("quality", q);
+  document.querySelectorAll("#quality-seg button").forEach((b) => b.classList.toggle("active", +b.dataset.q === q));
+  $("#q-meaning").textContent = q ? `= ${MEANING[q]} or better` : "all journals, also unranked";
+  if (lastResults.length) renderResults();
+}
+document.querySelectorAll("#quality-seg button").forEach((b) => {
+  if (+b.dataset.q) b.title = `${MEANING[+b.dataset.q]} or better`;
+  b.addEventListener("click", () => setQuality(+b.dataset.q));
+});
+$("#q-src").value = localStorage.getItem("qsrc") || "either";
+$("#q-src").addEventListener("change", () => { localStorage.setItem("qsrc", $("#q-src").value); renderResults(); });
+$("#sort-by").addEventListener("change", renderResults);
+setQuality(QUALITY);
+
+function visibleResults() {
+  const list = lastResults.filter((a) => !QUALITY || qualityLevel(a) >= QUALITY);
+  const by = $("#sort-by").value;
+  const key = {
+    cited: (a) => [a.cited_by],
+    quality: (a) => [qualityLevel(a, "either"), a.cited_by],
+    citescore: (a) => [a.citescore ?? -1, a.cited_by],
+    year: (a) => [a.year ?? 0, a.cited_by],
+  }[by];
+  return list.sort((x, y) => { const a = key(x), b = key(y); return b[0] - a[0] || (b[1] ?? 0) - (a[1] ?? 0); });
+}
+
 function renderResults() {
+  const shown = visibleResults();
+  if (lastQuery) {
+    $("#search-info").innerHTML = `${lastQuery.total.toLocaleString()} results in Scopus, ${lastQuery.fetched} fetched, <b>${shown.length}</b> shown` +
+      (QUALITY ? ` with journal quality ${QUALITY === 5 ? "4*" : QUALITY + "+"}` : "") +
+      `. <span class="muted">Query: <code>${esc(lastQuery.query)}</code></span>` +
+      (QUALITY && !STATUS.rankings?.ajg_journals && !STATUS.rankings?.vhb_journals
+        ? '<br><span style="color:var(--err)">No ranking lists loaded yet: upload the AJG / VHB lists in Settings to use the quality filter.</span>' : "");
+  }
   const tb = $("#results tbody");
-  $("#results").classList.toggle("hidden", !lastResults.length);
-  tb.innerHTML = lastResults.map((a, i) => `
+  $("#results").classList.toggle("hidden", !shown.length);
+  tb.innerHTML = shown.map((a, i) => `
     <tr>
       <td><div class="t">${esc(a.title)}</div>
         <div class="muted">${esc((a.authors || []).join("; "))}${a.authors?.length ? " et al." : ""} · ${a.year ?? ""}
@@ -230,7 +273,7 @@ function renderResults() {
     </tr>`).join("");
   tb.querySelectorAll("button[data-i]").forEach((b) =>
     b.addEventListener("click", async () => {
-      const a = lastResults[+b.dataset.i];
+      const a = shown[+b.dataset.i];
       await api("/api/library", { method: "POST", body: a });
       a.saved = true;
       b.disabled = true;
@@ -269,10 +312,10 @@ function rerun(h) {
   $("#raw").checked = h.raw;
   $("#yf").value = f.year_from || "";
   $("#yt").value = f.year_to || "";
-  $("#min-ajg").value = f.min_ajg || "";
-  $("#min-vhb").value = f.min_vhb || "";
+  const oldAjg = { "4*": 5, "4": 4, "3": 3, "2": 2, "1": 1 }[f.min_ajg] || 0;
+  if (f.quality_source) $("#q-src").value = f.quality_source;
+  setQuality(f.min_quality ?? oldAjg);
   $("#min-cit").value = f.min_citations || 0;
-  $("#ranked-only").checked = !!f.ranked_only;
   const subj = (f.subject_areas || []).join(",");
   if ([...$("#subj").options].some((o) => o.value === subj)) $("#subj").value = subj;
   document.querySelector("[data-tab=search]").click();

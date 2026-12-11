@@ -31,10 +31,7 @@
       <div class="row filters">
         <label><input type="checkbox" id="raw"> Advanced Scopus query</label>
         <label>Years <input id="yf" type="number" min="1950" max="2100" placeholder="from"> – <input id="yt" type="number" min="1950" max="2100" placeholder="to"></label>
-        <label>Min AJG <select id="min-ajg"><option value="">any</option></select></label>
-        <label>Min VHB <select id="min-vhb"><option value="">any</option></select></label>
         <label>Min citations <input id="min-cit" type="number" min="0" value="0"></label>
-        <label><input type="checkbox" id="ranked-only"> Ranked journals only</label>
         <label>Subjects
           <select id="subj">
             <option value="BUSI,ECON,SOCI,DECI,PSYC">Business, Econ, Social sci., Decision, Psych</option>
@@ -43,6 +40,31 @@
           </select>
         </label>
         <label>Fetch <select id="max"><option>50</option><option selected>100</option><option>200</option><option>500</option></select></label>
+      </div>
+      <div class="row quality-row">
+        <span class="qlabel">Journal quality</span>
+        <div class="seg" id="quality-seg">
+          <button type="button" data-q="0" title="All journals, ranked or not">Any</button>
+          <button type="button" data-q="1">1+</button>
+          <button type="button" data-q="2">2+</button>
+          <button type="button" data-q="3">3+</button>
+          <button type="button" data-q="4">4+</button>
+          <button type="button" data-q="5">4*</button>
+        </div>
+        <select id="q-src" title="Which ranking list counts">
+          <option value="either">AJG or VHB (best rating)</option>
+          <option value="ajg">AJG / ABS only</option>
+          <option value="vhb">VHB only</option>
+        </select>
+        <span id="q-meaning" class="muted"></span>
+        <label class="sortby">Sort by
+          <select id="sort-by">
+            <option value="cited">Citations (highest first)</option>
+            <option value="quality">Journal rating (best first)</option>
+            <option value="citescore">CiteScore</option>
+            <option value="year">Newest</option>
+          </select>
+        </label>
       </div>
     </form>
     <p id="search-info" class="muted"></p>

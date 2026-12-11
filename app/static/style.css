@@ -62,3 +62,10 @@ button, a, .tab { cursor: pointer; }
 .pill:empty { display: none; }
 tr.clickable { cursor: pointer; }
 tr.clickable:hover td { background: var(--accent-2); }
+.quality-row { gap: 10px; margin-top: 4px; }
+.qlabel { font-weight: 600; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: none; border-radius: 0; border-right: 1px solid var(--line); padding: 6px 14px; font-weight: 600; }
+.seg button:last-child { border-right: none; }
+.seg button.active { background: var(--accent); color: #fff; }
+.sortby { margin-left: auto; color: var(--muted); }

@@ -190,3 +190,20 @@ def test_history_log_and_pdf(tmp_path):
     assert "Literature search log" in text and "dynamic capabilities" in text and "Saved articles" in text
     history.delete_search(db, rows[0]["id"])
     assert len(history.list_searches(db)) == 1
+
+
+def test_quality_levels_and_filter():
+    from app.history import describe_filters
+    from app.main import SearchRequest, passes_quality
+    from app.rankings import quality_level
+
+    assert quality_level("4*", None) == 5 and quality_level("3", "A") == 4 and quality_level(None, None) == 0
+    assert quality_level("3", "A", "ajg") == 3 and quality_level("3", "A", "vhb") == 4
+    req = SearchRequest(keywords="x", min_quality=4)
+    assert passes_quality({"ajg": "4", "vhb": None}, req)
+    assert passes_quality({"ajg": "2", "vhb": "A"}, req)          # VHB A counts as 4+
+    assert not passes_quality({"ajg": "3", "vhb": "B"}, req)
+    assert not passes_quality({"ajg": "2", "vhb": "A"}, SearchRequest(keywords="x", min_quality=4, quality_source="ajg"))
+    assert passes_quality({"ajg": None, "vhb": None}, SearchRequest(keywords="x"))
+    assert not passes_quality({"ajg": None, "vhb": None}, SearchRequest(keywords="x", min_quality=1))
+    assert describe_filters({"min_quality": 4}) == "Journal quality 4+ (AJG 4 / VHB A or better)"

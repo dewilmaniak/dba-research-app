@@ -164,3 +164,20 @@ def meets(rating: str | None, minimum: str | None, order: list[str]) -> bool:
     if rating not in order:
         return False
     return order.index(rating) <= order.index(minimum)
+
+
+# One 1–5 quality scale across both lists, so "4+" means AJG 4 / VHB A or better.
+AJG_LEVEL = {"4*": 5, "4": 4, "3": 3, "2": 2, "1": 1}
+VHB_LEVEL = {"A+": 5, "A": 4, "B": 3, "C": 2, "D": 1}
+LEVEL_LABEL = {5: "4*", 4: "4+", 3: "3+", 2: "2+", 1: "1+"}
+LEVEL_MEANING = {5: "AJG 4* / VHB A+", 4: "AJG 4 / VHB A", 3: "AJG 3 / VHB B", 2: "AJG 2 / VHB C", 1: "AJG 1 / VHB D"}
+
+
+def quality_level(ajg: str | None, vhb: str | None, source: str = "either") -> int:
+    """0 = not ranked; otherwise 1..5 (best of the lists allowed by ``source``)."""
+    levels = []
+    if source in ("either", "ajg"):
+        levels.append(AJG_LEVEL.get(ajg or "", 0))
+    if source in ("either", "vhb"):
+        levels.append(VHB_LEVEL.get(vhb or "", 0))
+    return max(levels or [0])

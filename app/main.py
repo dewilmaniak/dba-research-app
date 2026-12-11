@@ -22,7 +22,7 @@ from pydantic import BaseModel
 from . import history, mendeley, pdfs, scopus
 from .config import EDITABLE, ROOT, reload_settings, save_env, settings
 from .db import DB
-from .rankings import AJG_ORDER, VHB_ORDER, Rankings, meets
+from .rankings import AJG_ORDER, LEVEL_LABEL, LEVEL_MEANING, VHB_ORDER, Rankings, meets, quality_level
 
 log = logging.getLogger("dba")
 db = DB(settings.db_path)
@@ -111,6 +111,7 @@ def status() -> dict:
         "goodnotes_auto": settings.goodnotes_auto,
         "ajg_levels": AJG_ORDER,
         "vhb_levels": VHB_ORDER,
+        "quality_levels": [{"level": k, "label": LEVEL_LABEL[k], "meaning": LEVEL_MEANING[k]} for k in (1, 2, 3, 4, 5)],
     }
 
 
@@ -172,7 +173,9 @@ class SearchRequest(BaseModel):
     year_to: int | None = None
     subject_areas: list[str] = []
     doc_types: list[str] = ["ar", "re"]
-    min_ajg: str | None = None
+    min_quality: int = 0            # 0 = any, 1..5 on the joint AJG/VHB scale (5 = 4* / A+)
+    quality_source: str = "either"  # "either" | "ajg" | "vhb"
+    min_ajg: str | None = None      # older filters, still understood
     min_vhb: str | None = None
     min_citations: int = 0
     ranked_only: bool = False
@@ -191,28 +194,23 @@ def search(req: SearchRequest) -> dict:
         raise HTTPException(502, str(exc)) from exc
 
     saved = {a["eid"]: a for a in db.list()}
-    kept = []
+    results = []
     for a in res["results"]:
         a.update(rankings.rate(a))
         if a["cited_by"] < req.min_citations:
             continue
-        # A journal passes if it meets the AJG minimum OR the VHB minimum (lists overlap only partly).
-        if req.min_ajg or req.min_vhb:
-            ok_ajg = bool(req.min_ajg) and meets(a["ajg"], req.min_ajg, AJG_ORDER)
-            ok_vhb = bool(req.min_vhb) and meets(a["vhb"], req.min_vhb, VHB_ORDER)
-            if not (ok_ajg or ok_vhb):
-                continue
-        if req.ranked_only and not (a["ajg"] or a["vhb"]):
-            continue
+        a["quality"] = quality_level(a["ajg"], a["vhb"], "either")
+        a["passes"] = passes_quality(a, req)
         a["library_link"] = pdfs.library_link(a["doi"])
         a["saved"] = a["eid"] in saved
-        kept.append(a)
+        results.append(a)
+    kept = [a for a in results if a["passes"]]
 
     if req.with_metrics:
-        issns = sorted({a["issn"] or a["eissn"] for a in kept if a["issn"] or a["eissn"]})
+        issns = sorted({a["issn"] or a["eissn"] for a in results if a["issn"] or a["eissn"]})
         with ThreadPoolExecutor(max_workers=3) as ex:
             metrics = dict(zip(issns, ex.map(lambda i: scopus.journal_metrics(i, db), issns)))
-        for a in kept:
+        for a in results:
             m = metrics.get(a["issn"] or a["eissn"]) or {}
             a["citescore"], a["sjr"], a["snip"] = m.get("citescore"), m.get("sjr"), m.get("snip")
 
@@ -222,8 +220,25 @@ def search(req: SearchRequest) -> dict:
                            res["total"], len(res["results"]), len(kept))
     except OSError:
         log.exception("could not write search history")
-    kept.sort(key=lambda a: a["cited_by"], reverse=True)
-    return {"query": query, "total": res["total"], "fetched": len(res["results"]), "results": kept}
+    results.sort(key=lambda a: a["cited_by"], reverse=True)
+    # All fetched results come back with a "passes" flag, so the app can change the
+    # journal-quality filter instantly without searching Scopus again.
+    return {"query": query, "total": res["total"], "fetched": len(res["results"]),
+            "kept": len(kept), "results": results}
+
+
+def passes_quality(a: dict, req: SearchRequest) -> bool:
+    if req.min_quality and quality_level(a["ajg"], a["vhb"], req.quality_source) < req.min_quality:
+        return False
+    # older AJG/VHB minimums: pass if either list meets its minimum
+    if req.min_ajg or req.min_vhb:
+        ok_ajg = bool(req.min_ajg) and meets(a["ajg"], req.min_ajg, AJG_ORDER)
+        ok_vhb = bool(req.min_vhb) and meets(a["vhb"], req.min_vhb, VHB_ORDER)
+        if not (ok_ajg or ok_vhb):
+            return False
+    if req.ranked_only and not (a["ajg"] or a["vhb"]):
+        return False
+    return True
 
 
 # --- search history ---------------------------------------------------------

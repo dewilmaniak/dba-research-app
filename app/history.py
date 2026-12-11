@@ -36,6 +36,11 @@ def describe_filters(f: dict[str, Any]) -> str:
     parts = []
     if f.get("year_from") or f.get("year_to"):
         parts.append(f"Years {f.get('year_from') or '…'}–{f.get('year_to') or '…'}")
+    if f.get("min_quality"):
+        from .rankings import LEVEL_LABEL, LEVEL_MEANING
+        lvl = int(f["min_quality"])
+        src = {"ajg": " (AJG only)", "vhb": " (VHB only)"}.get(f.get("quality_source", "either"), "")
+        parts.append(f"Journal quality {LEVEL_LABEL[lvl]} ({LEVEL_MEANING[lvl]} or better){src}")
     if f.get("min_ajg"):
         parts.append(f"AJG ≥ {f['min_ajg']}")
     if f.get("min_vhb"):
