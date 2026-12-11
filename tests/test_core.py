@@ -22,7 +22,10 @@ def test_parse_entry():
     a = scopus.parse_entry(e)
     assert a["doi"] == "10.5465/amj.2020.1"
     assert a["issn"] == "0001-4273" and a["year"] == 2021 and a["cited_by"] == 42
-    assert a["open_access"] is True and a["scopus_url"] == "https://scopus/x"
+    assert a["open_access"] is True
+    assert a["citedby_url"] == "https://www.scopus.com/inward/citedby.uri?partnerID=HzOxMe3b&scp=1&origin=inward"
+    assert a["scopus_url"].endswith("scp=1&origin=inward")
+    assert a["scholar_url"] == "https://scholar.google.com/scholar?q=10.5465%2Famj.2020.1"
 
 
 def test_parse_serial():

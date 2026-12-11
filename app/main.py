@@ -177,7 +177,7 @@ class SearchRequest(BaseModel):
     min_citations: int = 0
     ranked_only: bool = False
     max_results: int = 100
-    sort: str = "-citedby-count"
+    sort: str = "-citedby-count"  # always most cited first
     with_metrics: bool = True
 
 
@@ -186,7 +186,7 @@ def search(req: SearchRequest) -> dict:
     query = scopus.build_query(req.keywords, req.year_from, req.year_to,
                                req.subject_areas, req.doc_types, req.raw)
     try:
-        res = scopus.search(query, max_results=min(req.max_results, 500), sort=req.sort)
+        res = scopus.search(query, max_results=min(req.max_results, 500), sort="-citedby-count")
     except scopus.ScopusError as exc:
         raise HTTPException(502, str(exc)) from exc
 
@@ -222,6 +222,7 @@ def search(req: SearchRequest) -> dict:
                            res["total"], len(res["results"]), len(kept))
     except OSError:
         log.exception("could not write search history")
+    kept.sort(key=lambda a: a["cited_by"], reverse=True)
     return {"query": query, "total": res["total"], "fetched": len(res["results"]), "results": kept}
 
 
@@ -263,13 +264,16 @@ def reveal_history_csv() -> dict:
 
 def _enrich(a: dict) -> dict:
     a["library_link"] = pdfs.library_link(a.get("doi"))
+    a.update(scopus.scopus_links(a.get("eid")))
+    a["scholar_url"] = scopus.scholar_url(a.get("doi"), a.get("title"))
     a["pdf_exists"] = bool(a.get("pdf_path") and Path(a["pdf_path"]).exists())
     return a
 
 
 @app.get("/api/library")
 def library() -> list[dict]:
-    return [_enrich(a) for a in db.list()]
+    items = [_enrich(a) for a in db.list()]
+    return sorted(items, key=lambda a: a.get("cited_by") or 0, reverse=True)  # highest citations first
 
 
 @app.post("/api/library")

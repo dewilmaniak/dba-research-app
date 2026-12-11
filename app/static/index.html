@@ -42,19 +42,12 @@
             <option value="">All subject areas</option>
           </select>
         </label>
-        <label>Sort
-          <select id="sort">
-            <option value="-citedby-count">Most cited</option>
-            <option value="-coverDate">Newest</option>
-            <option value="relevancy">Relevance</option>
-          </select>
-        </label>
         <label>Fetch <select id="max"><option>50</option><option selected>100</option><option>200</option><option>500</option></select></label>
       </div>
     </form>
     <p id="search-info" class="muted"></p>
     <table id="results" class="hidden">
-      <thead><tr><th>Article</th><th>Journal</th><th title="ABS Academic Journal Guide">AJG</th><th>VHB</th><th>CiteScore</th><th>Cited</th><th></th></tr></thead>
+      <thead><tr><th>Article</th><th>Journal</th><th title="ABS Academic Journal Guide">AJG</th><th>VHB</th><th>CiteScore</th><th title="Times cited in Scopus. Click to see the citing articles.">Cited ▼</th><th></th></tr></thead>
       <tbody></tbody>
     </table>
   </section>

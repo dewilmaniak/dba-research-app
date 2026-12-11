@@ -193,7 +193,6 @@ $("#search-form").addEventListener("submit", async (e) => {
         min_citations: +$("#min-cit").value || 0,
         ranked_only: $("#ranked-only").checked,
         max_results: +$("#max").value,
-        sort: $("#sort").value,
       },
     });
     lastResults = res.results;
@@ -218,13 +217,15 @@ function renderResults() {
         <div class="muted">${esc((a.authors || []).join("; "))}${a.authors?.length ? " et al." : ""} · ${a.year ?? ""}
         ${a.doi ? ` · <a href="https://doi.org/${esc(a.doi)}" target="_blank">DOI</a>` : ""}
         ${a.scopus_url ? ` · <a href="${esc(a.scopus_url)}" target="_blank">Scopus</a>` : ""}
+        ${a.citedby_url ? ` · <a href="${esc(a.citedby_url)}" target="_blank">Cited by ${a.cited_by}</a>` : ""}
+        ${a.scholar_url ? ` · <a href="${esc(a.scholar_url)}" target="_blank">Google Scholar</a>` : ""}
         ${a.library_link ? ` · <a href="${esc(a.library_link)}" target="_blank">Warwick Library</a>` : ""}
         ${a.open_access ? ' · <span class="pill ok">Open access</span>' : ""}</div></td>
       <td>${esc(a.journal)}</td>
       <td>${rankPill(a.ajg)}</td>
       <td>${rankPill(a.vhb)}</td>
       <td class="num">${a.citescore ?? "–"}</td>
-      <td class="num">${a.cited_by}</td>
+      <td class="num">${a.citedby_url ? `<a href="${esc(a.citedby_url)}" target="_blank" title="Show citing articles in Scopus">${a.cited_by.toLocaleString()}</a>` : a.cited_by}</td>
       <td><button data-i="${i}" ${a.saved ? "disabled" : ""}>${a.saved ? "Saved" : "+ Save"}</button></td>
     </tr>`).join("");
   tb.querySelectorAll("button[data-i]").forEach((b) =>
@@ -272,7 +273,6 @@ function rerun(h) {
   $("#min-vhb").value = f.min_vhb || "";
   $("#min-cit").value = f.min_citations || 0;
   $("#ranked-only").checked = !!f.ranked_only;
-  if (f.sort) $("#sort").value = f.sort;
   const subj = (f.subject_areas || []).join(",");
   if ([...$("#subj").options].some((o) => o.value === subj)) $("#subj").value = subj;
   document.querySelector("[data-tab=search]").click();
@@ -319,8 +319,11 @@ function renderLibrary() {
   for (const a of items) {
     const el = $("#lib-item").content.firstElementChild.cloneNode(true);
     $(".title", el).textContent = a.title;
-    $(".meta", el).innerHTML = `${esc(a.authors)} · ${a.year ?? ""} · <i>${esc(a.journal)}</i> · cited ${a.cited_by}` +
-      (a.doi ? ` · <a href="https://doi.org/${esc(a.doi)}" target="_blank">DOI</a>` : "");
+    $(".meta", el).innerHTML = `${esc(a.authors)} · ${a.year ?? ""} · <i>${esc(a.journal)}</i> · ` +
+      (a.citedby_url ? `<a href="${esc(a.citedby_url)}" target="_blank">cited ${a.cited_by}</a>` : `cited ${a.cited_by}`) +
+      (a.doi ? ` · <a href="https://doi.org/${esc(a.doi)}" target="_blank">DOI</a>` : "") +
+      (a.scopus_url ? ` · <a href="${esc(a.scopus_url)}" target="_blank">Scopus</a>` : "") +
+      (a.scholar_url ? ` · <a href="${esc(a.scholar_url)}" target="_blank">Google Scholar</a>` : "");
     $(".badges", el).innerHTML = statusBadges(a);
     const act = $(".actions", el);
     const btn = (label, fn, primary = false) => {

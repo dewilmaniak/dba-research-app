@@ -50,6 +50,24 @@ def build_query(
     return " AND ".join(parts)
 
 
+def scopus_links(eid: str | None) -> dict[str, str | None]:
+    """Scopus record page and 'cited by' list for an EID like 2-s2.0-85012345678."""
+    if not eid:
+        return {"scopus_url": None, "citedby_url": None}
+    scp = eid.rsplit("-", 1)[-1]
+    base = "https://www.scopus.com/inward"
+    return {
+        "scopus_url": f"{base}/record.uri?partnerID=HzOxMe3b&scp={scp}&origin=inward",
+        "citedby_url": f"{base}/citedby.uri?partnerID=HzOxMe3b&scp={scp}&origin=inward",
+    }
+
+
+def scholar_url(doi: str | None, title: str | None) -> str | None:
+    from urllib.parse import quote_plus
+    q = doi or title
+    return f"https://scholar.google.com/scholar?q={quote_plus(q)}" if q else None
+
+
 def parse_entry(e: dict[str, Any]) -> dict[str, Any]:
     doi = e.get("prism:doi")
     return {
@@ -63,9 +81,8 @@ def parse_entry(e: dict[str, Any]) -> dict[str, Any]:
         "eissn": _fmt_issn(e.get("prism:eIssn")),
         "cited_by": int(e.get("citedby-count") or 0),
         "open_access": str(e.get("openaccess", "0")) in ("1", "true"),
-        "scopus_url": next(
-            (l["@href"] for l in e.get("link", []) if l.get("@ref") == "scopus"), None
-        ),
+        "scholar_url": scholar_url(doi.lower() if doi else None, e.get("dc:title")),
+        **scopus_links(e.get("eid")),
     }
 
 
