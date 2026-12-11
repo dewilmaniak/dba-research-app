@@ -8,6 +8,9 @@ on:
       - ".github/workflows/flutter-windows.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write  # publish the installer as a pre-release
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -26,9 +29,27 @@ jobs:
       - run: flutter pub get
       - run: flutter test
       - run: flutter build windows --release
-      # The ranking lists are not in git (they belong to their publishers): import them in Settings.
+      # One setup .exe instead of a folder of DLLs. The ranking lists are not in git (they belong
+      # to their publishers): import them in Settings.
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" windows\installer.iss
       - uses: actions/upload-artifact@v4
         with:
-          name: dba-research-windows
-          path: flutter_app/build/windows/x64/runner/Release/
+          name: dba-research-windows-setup
+          path: flutter_app/build/windows/installer/DBA-Research-Setup.exe
           retention-days: 14
+      # A direct .exe download: the newest build of this branch as a pre-release
+      - name: Publish pre-release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "windows-${{ github.ref_name }}" -replace '[^A-Za-z0-9._-]', '-'
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --prerelease --target "${{ github.sha }}" --title "DBA Research for Windows ($tag)" --notes "Newest Windows build of ${{ github.ref_name }}. Download DBA-Research-Setup.exe and run it; Windows may warn because the installer is not signed (More info → Run anyway)."
+          }
+          gh release upload $tag build/windows/installer/DBA-Research-Setup.exe --clobber
