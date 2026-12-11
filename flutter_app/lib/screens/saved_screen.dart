@@ -11,6 +11,7 @@ import '../app_state.dart';
 import '../data/library_db.dart';
 import '../data/research_db.dart';
 import '../services/pdf_inbox.dart';
+import '../services/article.dart';
 import '../services/speaker.dart';
 import 'reader_screen.dart';
 
@@ -124,12 +125,13 @@ class _SavedScreenState extends State<SavedScreen> {
 
   Future<void> _listen(SavedArticle a) async {
     if (app.speaker.isPlaying('saved:${a.eid}', ListenWhat.article)) return app.speaker.stop();
-    final text = await articleText(a.pdfPath!);
-    if (text.length < 200) {
+    final article = await readArticle(a.pdfPath!);
+    if (article.text.length < 200) {
       _snack('This PDF has no readable text (it may be a scan).');
       return;
     }
-    await app.speaker.play(id: 'saved:${a.eid}', title: a.title, what: ListenWhat.article, text: text);
+    await app.speaker.play(
+        id: 'saved:${a.eid}', title: a.title, what: ListenWhat.article, text: article.text, chapters: article.chapters);
   }
 
   Future<void> _notes(SavedArticle a) async {

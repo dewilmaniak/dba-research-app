@@ -6,6 +6,7 @@ import '../api/mendeley_errors.dart';
 import '../api/open_access.dart';
 import '../app_state.dart';
 import '../data/library_db.dart';
+import '../services/article.dart';
 import '../services/speaker.dart';
 import 'reader_screen.dart';
 
@@ -50,13 +51,16 @@ class _PaperScreenState extends State<PaperScreen> {
       return;
     }
     String text;
+    var chapters = const <Chapter>[];
     if (what == ListenWhat.abstract) {
       text = '${p.title}. ${p.abstract ?? ''}';
     } else {
       setState(() => _busy = 'listen');
       try {
         final file = await app.library.ensurePdf(app.client, p.files.first);
-        text = await articleText(file.path);
+        final article = await readArticle(file.path);
+        text = article.text;
+        chapters = article.chapters;
       } on MendeleyException catch (e) {
         _snack(e.message);
         return;
@@ -71,7 +75,7 @@ class _PaperScreenState extends State<PaperScreen> {
         return;
       }
     }
-    app.speaker.play(id: p.id, title: p.title, what: what, text: text);
+    app.speaker.play(id: p.id, title: p.title, what: what, text: text, chapters: chapters);
   }
 
   Future<void> _attach() async {

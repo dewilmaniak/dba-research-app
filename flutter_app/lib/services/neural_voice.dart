@@ -93,7 +93,8 @@ class NeuralVoiceStore {
 
 /// The config sherpa-onnx needs for a voice folder.
 sherpa.OfflineTtsConfig ttsConfig(NeuralModel m, String folder) {
-  final threads = Platform.numberOfProcessors >= 8 ? 4 : 2;
+  // half the cores, 2 to 8: on an M-series Mac about 7x faster than speech, on phones it leaves room for the app
+  final threads = (Platform.numberOfProcessors ~/ 2).clamp(2, 8);
   if (m.isKokoro) {
     return sherpa.OfflineTtsConfig(
       model: sherpa.OfflineTtsModelConfig(

@@ -4,9 +4,9 @@ import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:pdfrx/pdfrx.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'article.dart';
 import 'neural_voice.dart';
 
 enum ListenWhat { abstract, article }
@@ -39,7 +39,7 @@ class Speaker extends ChangeNotifier {
   /// Why the natural voice was not used for the current text, if it failed.
   String? neuralError;
 
-  final _ahead = <int, Future<String>>{}; // piece index → WAV file being made or made
+  final _ahead = <int, Future<String>>{}; // piece → WAV file being made or made
   Completer<void>? _pieceDone;
   bool _audioStarted = false; // the current piece is playing (or paused) in the audio player
   int _stalls = 0; // pauses between pieces because the voice could not keep up
@@ -47,8 +47,12 @@ class Speaker extends ChangeNotifier {
   String? paperId;
   String? title;
   ListenWhat what = ListenWhat.abstract;
+  /// The text in sentence-sized pieces, read one after the other.
   List<String> pieces = const [];
   int index = 0;
+
+  /// The chapters of the article being read; empty for an abstract or a paper without headings.
+  List<ListenChapter> chapters = const [];
   double speed = 1.0;
   int _run = 0; // a new run stops the loop of the previous one
   bool _ready = false;
@@ -65,7 +69,13 @@ class Speaker extends ChangeNotifier {
   bool isPlaying(String id, ListenWhat w) => paperId == id && what == w && state != ListenState.idle;
 
   /// Start (or continue where it stopped) reading [text] of paper [id].
-  Future<void> play({required String id, required String title, required ListenWhat what, required String text}) async {
+  Future<void> play({
+    required String id,
+    required String title,
+    required ListenWhat what,
+    required String text,
+    List<Chapter> chapters = const [],
+  }) async {
     await _setup();
     final run = ++_run;
     await _tts.stop();
@@ -74,7 +84,7 @@ class Speaker extends ChangeNotifier {
     paperId = id;
     this.title = title;
     this.what = what;
-    pieces = splitForSpeech(text);
+    _split(text, chapters);
     final saved = (await SharedPreferences.getInstance()).getInt(_key) ?? 0;
     index = saved < pieces.length ? saved : 0;
     final language = guessLanguage(text);
@@ -87,7 +97,61 @@ class Speaker extends ChangeNotifier {
     await _loop(run);
   }
 
-  String get _key => 'listen:$paperId:${what.name}';
+  String get _key => 'listen2:$paperId:${what.name}'; // 2: since pieces are sentences
+
+  void _split(String text, List<Chapter> found) {
+    final (p, c) = piecesOf(text, found);
+    pieces = p;
+    chapters = c;
+  }
+
+  /// Pieces chapter by chapter, so each chapter starts with a piece of its own.
+  static (List<String>, List<ListenChapter>) piecesOf(String text, List<Chapter> found) {
+    final all = <String>[];
+    final list = <ListenChapter>[];
+    for (var k = 0; k < found.length; k++) {
+      final end = k + 1 < found.length ? found[k + 1].offset : text.length;
+      final part = splitForSpeech(text.substring(found[k].offset, end), maxLength: pieceLength);
+      if (part.isEmpty) continue;
+      list.add(ListenChapter(found[k].title, found[k].level, all.length));
+      all.addAll(part);
+    }
+    if (list.length < 2) return (splitForSpeech(text, maxLength: pieceLength), const []);
+    return (all, list);
+  }
+
+  static const pieceLength = 220;
+
+  /// The chapter piece [i] belongs to, or -1 without chapters.
+  int chapterOf(int i) {
+    var c = -1;
+    for (var k = 0; k < chapters.length && chapters[k].piece <= i; k++) {
+      c = k;
+    }
+    return c;
+  }
+
+  ListenChapter? get chapter {
+    final c = chapterOf(index);
+    return c < 0 ? null : chapters[c];
+  }
+
+  /// The sentence being read now.
+  String? get currentText => index < pieces.length ? pieces[index] : null;
+
+  /// Back to the start of this chapter, or to the previous one when this one just began.
+  Future<void> previousChapter() async {
+    if (chapters.isEmpty) return skip(-1);
+    final c = chapterOf(index);
+    final start = chapters[c].piece;
+    await seek(index - start > 1 || c == 0 ? start : chapters[c - 1].piece);
+  }
+
+  Future<void> nextChapter() async {
+    if (chapters.isEmpty) return skip(1);
+    final c = chapterOf(index);
+    if (c + 1 < chapters.length) await seek(chapters[c + 1].piece);
+  }
 
   Future<void> _loop(int run) async {
     while (run == _run && state == ListenState.playing && index < pieces.length) {
@@ -153,9 +217,12 @@ class Speaker extends ChangeNotifier {
   }
 
   /// Jump [delta] pieces back or forward.
-  Future<void> skip(int delta) async {
+  Future<void> skip(int delta) => seek(index + delta);
+
+  /// Go on reading at piece [to].
+  Future<void> seek(int to) async {
     if (pieces.isEmpty) return;
-    index = (index + delta).clamp(0, pieces.length - 1);
+    index = to.clamp(0, pieces.length - 1);
     await (await SharedPreferences.getInstance()).setInt(_key, index);
     if (state == ListenState.playing || (state == ListenState.paused && _audioStarted)) {
       final run = ++_run;
@@ -201,20 +268,42 @@ class Speaker extends ChangeNotifier {
     if (!first && wait.elapsed > const Duration(seconds: 2) && ++_stalls >= 3) {
       throw Exception('${neural!.title} is too slow on this device, so the device voice reads instead.');
     }
-    if (i + 1 < pieces.length) _wav(i + 1).ignore(); // made while this one plays
+    // made while this one plays: two ahead, so a short sentence never leaves a gap
+    for (final next in [i + 1, i + 2]) {
+      if (next < pieces.length) _wav(next).ignore();
+    }
     preparing = false;
     notifyListeners();
     if (run != _run || state != ListenState.playing) {
       if (state == ListenState.paused && run == _run) _run++; // paused while preparing: resume starts here again
       return false;
     }
-    final done = _pieceDone = Completer<void>();
-    _audioStarted = true;
-    await _player!.play(DeviceFileSource(path));
-    await done.future;
-    _audioStarted = false;
+    await _playToEnd(path);
     _forget(i);
     return run == _run;
+  }
+
+  /// Plays a WAV and returns when it has ended. If the player never reports the end (it happens),
+  /// the known length of the sound decides, so reading never hangs. Paused time does not count.
+  Future<void> _playToEnd(String path) async {
+    final done = _pieceDone = Completer<void>();
+    final length = wavDuration(path);
+    _audioStarted = true;
+    await _player!.play(DeviceFileSource(path));
+    final played = Stopwatch()..start();
+    while (!done.isCompleted) {
+      await Future.any([done.future, Future<void>.delayed(const Duration(milliseconds: 250))]);
+      if (state == ListenState.paused) {
+        played.stop();
+      } else if (!played.isRunning) {
+        played.start();
+      }
+      if (length != null && played.elapsed > length + const Duration(milliseconds: 1500)) {
+        debugPrint('Audio player did not report the end of a sentence; going on.');
+        break;
+      }
+    }
+    _audioStarted = false;
   }
 
   Future<String> _wav(int i) => _ahead[i] ??= () {
@@ -324,6 +413,34 @@ class Speaker extends ChangeNotifier {
   }
 }
 
+/// A chapter of the text being read: its first piece.
+class ListenChapter {
+  const ListenChapter(this.title, this.level, this.piece);
+  final String title;
+  final int level;
+  final int piece;
+}
+
+/// How long a 16-bit WAV file plays, from its header; null if it cannot be read.
+Duration? wavDuration(String path) {
+  try {
+    final f = File(path).openSync();
+    try {
+      final h = f.readSync(44);
+      if (h.length < 44) return null;
+      final b = ByteData.sublistView(h);
+      final rate = b.getUint32(24, Endian.little);
+      final bytesPerSecond = b.getUint32(28, Endian.little);
+      if (rate == 0 || bytesPerSecond == 0) return null;
+      return Duration(microseconds: (f.lengthSync() - 44) * 1000000 ~/ bytesPerSecond);
+    } finally {
+      f.closeSync();
+    }
+  } on FileSystemException {
+    return null;
+  }
+}
+
 /// Pieces of a few sentences each: short enough to stop and skip quickly.
 List<String> splitForSpeech(String text, {int maxLength = 400}) {
   final clean = text.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -363,19 +480,7 @@ String guessLanguage(String text) {
 }
 
 /// The text of a PDF for reading aloud: hyphenated line breaks joined, the reference list left out.
-Future<String> articleText(String path) async {
-  final doc = await PdfDocument.openFile(path);
-  try {
-    final buf = StringBuffer();
-    for (final page in doc.pages) {
-      final t = await page.loadText();
-      if (t != null) buf.writeln(t.fullText);
-    }
-    return cleanArticleText(buf.toString());
-  } finally {
-    await doc.dispose();
-  }
-}
+Future<String> articleText(String path) async => (await readArticle(path)).text;
 
 String cleanArticleText(String raw) {
   var t = raw
