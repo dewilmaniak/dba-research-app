@@ -56,3 +56,6 @@ header, nav, button, th, label, .pill, .badges { -webkit-user-select: none; user
 button, a, .tab { cursor: pointer; }
 .config { display: grid; grid-template-columns: 300px 1fr auto; gap: 8px 12px; align-items: center; max-width: 1000px; margin-bottom: 12px; }
 .config input { width: 100%; }
+.help { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-top: 8px; }
+.help summary { font-weight: 600; cursor: pointer; }
+.help li { margin: 6px 0; }

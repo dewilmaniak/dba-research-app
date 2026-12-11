@@ -1,0 +1,23 @@
+DBA Research – Scopus search, Warwick Library, Mendeley and GoodNotes in one Mac app
+
+INSTALL
+1. Drag "DBA Research" onto the Applications folder.
+2. Open it from Applications. The first time, macOS may say it cannot verify the
+   developer, because the app is not from the App Store:
+   - macOS 15 (Sequoia) and newer: click "Done", open System Settings > Privacy & Security,
+     scroll down and click "Open Anyway" next to "DBA Research".
+   - macOS 14 and older: right-click the app > Open > Open.
+   You only need to do this once.
+
+SET UP (about 5 minutes)
+The app opens on the Settings page. You need your OWN keys:
+- Scopus API key (required): https://dev.elsevier.com/apikey/manage
+- Mendeley (optional): register an app at https://dev.mendeley.com/myapps.html
+  with redirect URL http://localhost:8765/auth/mendeley/callback
+- Unpaywall e-mail (optional): any e-mail address, for free open-access PDFs
+- Journal rankings: upload the ABS/AJG and VHB lists as CSV
+
+Your keys and library are stored only on your Mac, in
+~/Library/Application Support/DBA Research
+
+Apple Silicon Macs (M1 or newer) only.

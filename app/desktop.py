@@ -8,10 +8,10 @@ import sys
 import threading
 import time
 
-from .config import ROOT, settings
+from .config import RESOURCE_DIR, settings
 
 APP_NAME = "DBA Research"
-ICON = ROOT / "assets" / "icon.png"
+ICON = RESOURCE_DIR / "assets" / "icon.png"
 
 
 def _port_open(port: int) -> bool:
@@ -57,6 +57,14 @@ def main() -> None:
                 break
             time.sleep(0.1)
 
+    if os.getenv("DBA_SMOKE_TEST"):  # used by CI: check the bundled server works, no window
+        import httpx
+
+        ok = httpx.get(f"http://127.0.0.1:{settings.port}/api/status", timeout=10).status_code == 200
+        ok = ok and httpx.get(f"http://127.0.0.1:{settings.port}/", timeout=10).status_code == 200
+        print("smoke test", "passed" if ok else "FAILED", flush=True)
+        os._exit(0 if ok else 1)
+
     _mac_branding()
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
     webview.create_window(
@@ -71,8 +79,12 @@ def main() -> None:
     os._exit(0)  # stop the server thread when the window closes
 
 
-if __name__ == "__main__":
+def run() -> None:
     log_file = settings.data_dir / "app.log"
     log_file.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=log_file, level=logging.INFO)
     main()
+
+
+if __name__ == "__main__":
+    run()

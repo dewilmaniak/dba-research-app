@@ -70,6 +70,16 @@
 
   <!-- SETTINGS -->
   <section id="tab-settings" class="panel hidden">
+    <details id="getting-started" class="help">
+      <summary>Getting started: what you need</summary>
+      <ol>
+        <li><b>Scopus API key</b> (required): sign in at <a href="https://dev.elsevier.com/apikey/manage" target="_blank">dev.elsevier.com</a> with your university account, create a key, paste it below and click <i>Test Scopus key</i>.</li>
+        <li><b>Mendeley</b> (optional): register an app at <a href="https://dev.mendeley.com/myapps.html" target="_blank">dev.mendeley.com/myapps</a> with redirect URL <code id="gs-redirect"></code> and flow <i>Authorization code</i>. Paste client ID and secret below, save, then click <i>Sign in to Mendeley</i> at the top.</li>
+        <li><b>Unpaywall e-mail</b> (optional): any e-mail address, used to fetch free open-access PDFs.</li>
+        <li><b>Library link</b>: points to Warwick Library Search by default. Users at other universities can put their own library's search or OpenAthens link here.</li>
+        <li><b>Journal rankings</b>: upload the ABS/AJG and VHB lists as CSV (bottom of this page) to filter by journal quality.</li>
+      </ol>
+    </details>
     <h2>Connections</h2>
     <div id="settings-status"></div>
     <h2>API keys and folders</h2>

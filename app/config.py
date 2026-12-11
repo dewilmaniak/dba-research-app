@@ -7,13 +7,20 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from dataclasses import dataclass, fields
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
-ENV_FILE = ROOT / ".env"
+# Packaged app (PyInstaller): code and assets live inside the .app bundle, while keys and
+# data go to ~/Library/Application Support/DBA Research so every user has their own.
+FROZEN = bool(getattr(sys, "frozen", False))
+RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", ROOT))
+USER_DIR = Path.home() / "Library" / "Application Support" / "DBA Research" if FROZEN else ROOT
+USER_DIR.mkdir(parents=True, exist_ok=True)
+ENV_FILE = USER_DIR / ".env"
 load_dotenv(ENV_FILE)
 
 
@@ -59,7 +66,7 @@ class Settings:
             goodnotes_auto=os.getenv("GOODNOTES_AUTO", "false").lower() == "true",
             # App
             port=int(os.getenv("PORT") or 8765),
-            data_dir=_path("DATA_DIR", str(ROOT / "data")),
+            data_dir=_path("DATA_DIR", str(USER_DIR / "data")),
         )
 
     @property

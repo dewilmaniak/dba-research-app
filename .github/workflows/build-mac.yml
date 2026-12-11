@@ -1,0 +1,64 @@
+name: Build Mac app
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # attach the .dmg to GitHub releases for v* tags
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+        env:
+          DATA_DIR: ${{ runner.temp }}/data
+
+  build:
+    needs: test
+    runs-on: macos-14  # Apple Silicon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+      - name: Build DBA Research.app
+        run: |
+          pyinstaller --noconfirm --windowed --name "DBA Research" \
+            --icon assets/icon.icns \
+            --osx-bundle-identifier local.dba-research-app \
+            --add-data "app/static:app/static" \
+            --add-data "assets/icon.png:assets" \
+            --collect-submodules uvicorn \
+            --hidden-import python_multipart \
+            run_desktop.py
+      - name: Smoke test the bundled app (server only, no window)
+        timeout-minutes: 3
+        run: DBA_SMOKE_TEST=1 PORT=8799 "dist/DBA Research.app/Contents/MacOS/DBA Research"
+      - name: Make .dmg
+        run: |
+          mkdir -p dmg
+          cp -R "dist/DBA Research.app" dmg/
+          ln -s /Applications dmg/Applications
+          cp packaging/READ-ME-FIRST.txt "dmg/READ ME FIRST.txt"
+          hdiutil create -volname "DBA Research" -srcfolder dmg -ov -format UDZO DBA-Research.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DBA-Research-mac
+          path: DBA-Research.dmg
+          retention-days: 30
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: DBA-Research.dmg

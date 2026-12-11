@@ -71,6 +71,8 @@ async function loadStatus() {
 
 function renderSettings() {
   const s = STATUS;
+  $("#gs-redirect").textContent = s.mendeley_redirect_uri;
+  if (!s.scopus) $("#getting-started").open = true;
   const yes = (b, ok = "OK", no = "missing") => `<span class="pill ${b ? "ok" : "err"}">${b ? ok : no}</span>`;
   $("#settings-status").innerHTML = `
     <div class="kv">
@@ -368,4 +370,8 @@ setInterval(async () => {
   if (p.has("mendeley")) history.replaceState({}, "", "/");
   await loadStatus();
   await refreshCount();
+  if (!STATUS.scopus) {
+    document.querySelector("[data-tab=settings]").click();
+    banner("Welcome! Add your Scopus API key below to get started.");
+  }
 })();
