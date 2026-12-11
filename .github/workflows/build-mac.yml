@@ -25,6 +25,12 @@ jobs:
   build:
     needs: test
     runs-on: macos-latest  # Apple Silicon
+    env:
+      # Signing and notarization run only when these repository secrets exist
+      # (Settings > Secrets and variables > Actions). See docs/SIGNING.md.
+      HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
+      HAS_NOTARY_KEY: ${{ secrets.ASC_KEY_P8 != '' }}
+      HAS_NOTARY_APPLEID: ${{ secrets.APPLE_APP_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -32,8 +38,35 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: pip install -r requirements.txt pyinstaller
+
+      - name: Import Developer ID certificate
+        if: env.HAS_CERT == 'true'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/build.keychain-db"; KCPW="$(uuidgen)"
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(security find-identity -v -p codesigning "$KC" | grep 'Developer ID Application' | head -1 | sed -E 's/.*"(.+)"$/\1/')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::No 'Developer ID Application' certificate found in MACOS_CERT_P12"; exit 1
+          fi
+          echo "Signing as: $IDENTITY"
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
       - name: Build DBA Research.app
         run: |
+          SIGN_ARGS=()
+          if [ -n "$SIGN_IDENTITY" ]; then
+            SIGN_ARGS=(--codesign-identity "$SIGN_IDENTITY" --osx-entitlements-file packaging/entitlements.plist)
+          fi
           pyinstaller --noconfirm --windowed --name "DBA Research" \
             --icon assets/icon.icns \
             --osx-bundle-identifier local.dba-research-app \
@@ -41,10 +74,21 @@ jobs:
             --add-data "assets/icon.png:assets" \
             --collect-submodules uvicorn \
             --hidden-import python_multipart \
+            "${SIGN_ARGS[@]}" \
             run_desktop.py
+
+      - name: Sign app bundle (hardened runtime)
+        if: env.SIGN_IDENTITY != ''
+        run: |
+          codesign --force --options runtime --timestamp \
+            --entitlements packaging/entitlements.plist \
+            --sign "$SIGN_IDENTITY" "dist/DBA Research.app"
+          codesign --verify --deep --strict --verbose=2 "dist/DBA Research.app"
+
       - name: Smoke test the bundled app (server only, no window)
         timeout-minutes: 3
         run: DBA_SMOKE_TEST=1 PORT=8799 "dist/DBA Research.app/Contents/MacOS/DBA Research"
+
       - name: Make .dmg
         run: |
           mkdir -p dmg
@@ -53,6 +97,39 @@ jobs:
           cp packaging/READ-ME-FIRST.txt "dmg/READ ME FIRST.txt"
           cp "docs/guide/DBA Research - User Guide.pdf" dmg/
           hdiutil create -volname "DBA Research" -srcfolder dmg -ov -format UDZO DBA-Research.dmg
+          if [ -n "$SIGN_IDENTITY" ]; then
+            codesign --sign "$SIGN_IDENTITY" --timestamp DBA-Research.dmg
+          fi
+
+      - name: Notarize and staple
+        if: env.SIGN_IDENTITY != '' && (env.HAS_NOTARY_KEY == 'true' || env.HAS_NOTARY_APPLEID == 'true')
+        timeout-minutes: 30
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ "$HAS_NOTARY_KEY" = "true" ]; then
+            printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/key.p8"
+            AUTH=(--key "$RUNNER_TEMP/key.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+          else
+            AUTH=(--apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          fi
+          xcrun notarytool submit DBA-Research.dmg "${AUTH[@]}" --wait --timeout 25m --output-format json | tee notary.json
+          ID="$(python3 -c 'import json;print(json.load(open("notary.json"))["id"])')"
+          STATUS="$(python3 -c 'import json;print(json.load(open("notary.json"))["status"])')"
+          if [ "$STATUS" != "Accepted" ]; then
+            xcrun notarytool log "$ID" "${AUTH[@]}"
+            echo "::error::Notarization status: $STATUS"; exit 1
+          fi
+          xcrun stapler staple DBA-Research.dmg
+          xcrun stapler validate DBA-Research.dmg
+          spctl --assess --type open --context context:primary-signature --verbose DBA-Research.dmg
+          rm -f "$RUNNER_TEMP/key.p8"
+
       - uses: actions/upload-artifact@v4
         with:
           name: DBA-Research-mac
@@ -63,3 +140,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: DBA-Research.dmg
+
+      - name: Clean up keychain
+        if: always() && env.HAS_CERT == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true

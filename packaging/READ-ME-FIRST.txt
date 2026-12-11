@@ -2,8 +2,8 @@ DBA Research – Scopus search, Warwick Library, Mendeley and GoodNotes in one M
 
 INSTALL
 1. Drag "DBA Research" onto the Applications folder.
-2. Open it from Applications. The first time, macOS may say it cannot verify the
-   developer, because the app is not from the App Store:
+2. Open it from Applications. If this copy is not signed yet, macOS may say it cannot
+   verify the developer the first time:
    - macOS 15 (Sequoia) and newer: click "Done", open System Settings > Privacy & Security,
      scroll down and click "Open Anyway" next to "DBA Research".
    - macOS 14 and older: right-click the app > Open > Open.
