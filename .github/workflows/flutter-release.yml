@@ -1,0 +1,139 @@
+name: Release Flutter app (Mac signed + notarized, Windows)
+
+# A tag like app-v1.0.0 builds both apps and publishes them as a GitHub release.
+# (v* tags belong to the old Python app.)
+on:
+  push:
+    tags: ["app-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: 3.47.7
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Import Developer ID certificate and profile
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_DEVID_PROFILE: ${{ secrets.MACOS_DEVID_PROFILE }}
+        run: |
+          KC="$RUNNER_TEMP/build.keychain-db"; KCPW="$(uuidgen)"
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(security find-identity -v -p codesigning "$KC" | grep 'Developer ID Application' | head -1 | sed -E 's/.*"(.+)"$/\1/')"
+          [ -n "$IDENTITY" ] || { echo "::error::No Developer ID Application certificate in MACOS_CERT_P12"; exit 1; }
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          [ -n "$MACOS_DEVID_PROFILE" ] || { echo "::error::Secret MACOS_DEVID_PROFILE is missing"; exit 1; }
+          echo "$MACOS_DEVID_PROFILE" | base64 --decode > "$RUNNER_TEMP/devid.provisionprofile"
+
+      - name: Build
+        working-directory: flutter_app
+        run: |
+          # build without the developer certificate (not on this machine); the app is signed for
+          # distribution in the next step
+          sed -i '' -e 's/CODE_SIGN_IDENTITY = "Apple Development";/CODE_SIGN_IDENTITY = "-";/' \
+                    -e 's/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual;/' \
+                    -e '/DEVELOPMENT_TEAM = 6F55LRL35K;/d' macos/Runner.xcodeproj/project.pbxproj
+          flutter pub get
+          flutter build macos --release
+
+      - name: Sign
+        run: scripts/sign-mac-app.sh "flutter_app/build/macos/Build/Products/Release/DBA Research.app" "$RUNNER_TEMP/devid.provisionprofile" "$SIGN_IDENTITY"
+
+      - name: Make .dmg
+        run: |
+          mkdir dmg
+          ditto "flutter_app/build/macos/Build/Products/Release/DBA Research.app" "dmg/DBA Research.app"
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "DBA Research" -srcfolder dmg -ov -format UDZO DBA-Research-Mac.dmg
+          codesign --sign "$SIGN_IDENTITY" --timestamp DBA-Research-Mac.dmg
+
+      - name: Notarize and staple
+        timeout-minutes: 30
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/key.p8"
+          AUTH=(--key "$RUNNER_TEMP/key.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+          xcrun notarytool submit DBA-Research-Mac.dmg "${AUTH[@]}" --wait --timeout 25m --output-format json | tee notary.json
+          ID="$(python3 -c 'import json;print(json.load(open("notary.json"))["id"])')"
+          STATUS="$(python3 -c 'import json;print(json.load(open("notary.json"))["status"])')"
+          if [ "$STATUS" != "Accepted" ]; then
+            xcrun notarytool log "$ID" "${AUTH[@]}"
+            echo "::error::Notarization status: $STATUS"; exit 1
+          fi
+          rm -f "$RUNNER_TEMP/key.p8"
+          xcrun stapler staple DBA-Research-Mac.dmg
+          xcrun stapler validate DBA-Research-Mac.dmg
+          spctl --assess --type open --context context:primary-signature --verbose DBA-Research-Mac.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: DBA-Research-Mac.dmg
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: flutter_app
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Flutter
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch $env:FLUTTER_VERSION https://github.com/flutter/flutter.git "$env:RUNNER_TEMP\flutter"
+          "$env:RUNNER_TEMP\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" windows\installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: flutter_app/build/windows/installer/DBA-Research-Setup.exe
+
+  release:
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then TAG="app-test-${GITHUB_RUN_NUMBER}"; FLAGS="--prerelease --target ${GITHUB_SHA}"; fi
+          cat > notes.md <<'NOTES'
+          **Mac:** open `DBA-Research-Mac.dmg` and drag DBA Research into Applications. Signed and notarized by Apple.
+
+          **Windows:** run `DBA-Research-Setup.exe` (installs for your user, no administrator rights). The installer is not signed yet, so Windows warns on first start: *More info → Run anyway*.
+
+          The journal ranking lists (AJG, VHB) are not included: import them once in Settings.
+          NOTES
+          gh release create "$TAG" --title "DBA Research ${TAG#app-}" --notes-file notes.md ${FLAGS:-} \
+            mac/DBA-Research-Mac.dmg windows/DBA-Research-Setup.exe
