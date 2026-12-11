@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DBA Research – User Guide</title>
+<style>
+  @page { size: A4; margin: 16mm 16mm 18mm; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: #1d2430; font-size: 10.5pt; line-height: 1.5; }
+  h1 { color: #5b2a86; font-size: 26pt; margin: 0 0 4pt; }
+  h2 { color: #5b2a86; font-size: 15pt; margin: 22pt 0 6pt; border-bottom: 2px solid #efe7f6; padding-bottom: 3pt; break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 14pt 0 4pt; break-after: avoid; }
+  .sub { color: #6b7380; font-size: 11pt; margin-bottom: 14pt; }
+  ol, ul { padding-left: 18pt; margin: 4pt 0; }
+  li { margin: 3pt 0; }
+  figure { margin: 8pt 0 12pt; break-inside: avoid; }
+  figure img { width: 100%; border: 1px solid #e3e6eb; border-radius: 6px; }
+  figcaption { color: #6b7380; font-size: 9pt; margin-top: 3pt; }
+  .box { background: #f3eef8; border-radius: 8px; padding: 8pt 12pt; margin: 8pt 0; break-inside: avoid; }
+  .warn { background: #fdf0dc; }
+  code { font-family: Menlo, Consolas, monospace; font-size: 9pt; background: #f2f3f5; padding: 1px 4px; border-radius: 3px; }
+  .btn { display: inline-block; background: #5b2a86; color: #fff; border-radius: 4px; padding: 0 6px; font-size: 9.5pt; }
+  .btn2 { display: inline-block; border: 1px solid #c9cdd4; border-radius: 4px; padding: 0 6px; font-size: 9.5pt; }
+  table { break-inside: avoid; border-collapse: collapse; width: 100%; font-size: 9.5pt; }
+  td, th { border-bottom: 1px solid #e3e6eb; padding: 4pt 6pt; text-align: left; vertical-align: top; }
+  th { background: #5b2a86; color: #fff; }
+  .toc li { margin: 1pt 0; }
+  .page { break-before: page; }
+</style>
+</head>
+<body>
+
+<h1>DBA Research</h1>
+<div class="sub">User guide · Find top-journal articles in Scopus, get the PDFs through your library, and keep them in Mendeley and GoodNotes.</div>
+
+<div class="box">
+<b>What the app does, in one sentence:</b> you type search terms, the app searches Scopus and shows only articles from highly ranked journals (ABS/AJG, VHB); you save the ones you like, get the PDF with one click, and the app files it on your Mac and in Mendeley.
+</div>
+
+<ol class="toc">
+  <li>Install the app</li>
+  <li>Connect Scopus (required, 5 minutes)</li>
+  <li>Connect Mendeley (optional, 5 minutes)</li>
+  <li>Other settings: open-access PDFs and journal rankings</li>
+  <li>Search for articles</li>
+  <li>Get the PDFs and organise your library</li>
+  <li>Search history and PDF report</li>
+  <li>Troubleshooting</li>
+</ol>
+
+<h2>1. Install the app</h2>
+<ol>
+  <li>Double-click the file <b>DBA-Research.dmg</b>. A window opens.</li>
+  <li>Drag the <b>DBA Research</b> icon onto the <b>Applications</b> folder in that window.</li>
+  <li>Open <b>DBA Research</b> from your Applications folder (or Launchpad).</li>
+  <li>The first time, macOS may warn that it cannot check the app for malicious software, because the app is not from the App Store. This is expected:
+    <ul>
+      <li><b>macOS 15 (Sequoia) or newer:</b> click <i>Done</i>. Open <i>System Settings → Privacy &amp; Security</i>, scroll down and click <i>Open Anyway</i> next to “DBA Research”. Confirm with your Mac password.</li>
+      <li><b>macOS 14 or older:</b> right-click the app → <i>Open</i> → <i>Open</i>.</li>
+    </ul>
+    You only need to do this once.</li>
+  <li>Tip: right-click the app's icon in the Dock → <i>Options → Keep in Dock</i>.</li>
+</ol>
+<div class="box">The app needs an Apple Silicon Mac (M1 or newer). Your keys, library and search history are stored only on your own Mac.</div>
+
+<h2>2. Connect Scopus (required)</h2>
+<p>When you open the app for the first time it shows the <b>Settings</b> page with a short checklist. The only thing you must do is add a Scopus API key. This is a free personal access code from Elsevier, the company behind Scopus.</p>
+<figure><img src="img/01-welcome.png"><figcaption>First start: the app opens on Settings and asks for your Scopus API key.</figcaption></figure>
+
+<h3>Get your Scopus API key</h3>
+<ol>
+  <li>Open <b>dev.elsevier.com</b> in your browser (or click the link in the app's checklist) and click <i>I want an API key</i>.</li>
+  <li>Sign in with your Elsevier account. If you don't have one, create it with your <b>university e-mail address</b>. That way Elsevier recognises your university's Scopus subscription.</li>
+  <li>Click <i>Create API Key</i>. As label, type something like <code>DBA Research</code>. If a website is required, type <code>http://localhost</code>.</li>
+  <li>Accept the terms and click <i>Submit</i>. You now see a long code of letters and numbers: that is your key. Copy it.</li>
+</ol>
+<h3>Add the key to the app</h3>
+<ol>
+  <li>In the app, go to <b>Settings → API keys and folders</b> and paste the key into <b>Scopus API key</b>.</li>
+  <li>Click <span class="btn">Save settings</span>, then <span class="btn2">Test Scopus key</span>. A green message “Scopus key works” means you are connected. The badge at the top right turns green.</li>
+</ol>
+<div class="box warn">Your key is personal. Do not share it with others: everyone who uses the app needs their own key.</div>
+<figure><img src="img/03-scopus-key-tested.png"><figcaption>After saving, only the last 4 characters of a key are shown. “Scopus key works” confirms the connection.</figcaption></figure>
+
+<h2 class="page">3. Connect Mendeley (optional)</h2>
+<p>If you use Mendeley, the app can add every article (with abstract and PDF) to a folder called <i>DBA Research</i> in your Mendeley library. To allow this, you register the app once with Mendeley.</p>
+<h3>Register the app with Mendeley</h3>
+<ol>
+  <li>Open <b>dev.mendeley.com/myapps.html</b> and sign in with your Mendeley account.</li>
+  <li>Click <i>Register a new app</i> and fill in:
+    <ul>
+      <li><b>Application name:</b> for example <code>DBA Research (your name)</code></li>
+      <li><b>Description:</b> for example <code>Personal literature search</code></li>
+      <li><b>Redirect URL:</b> exactly <code>http://localhost:8765/auth/mendeley/callback</code> (copy it from the app's Settings page)</li>
+      <li><b>Flow:</b> choose <i>Authorization code</i></li>
+    </ul></li>
+  <li>Click <i>Generate secret</i>, accept the terms and click <i>Submit</i>.</li>
+  <li>You now see an <b>ID</b> (a number) and a <b>secret</b> (a code). Copy both.</li>
+</ol>
+<h3>Add Mendeley to the app</h3>
+<ol>
+  <li>In <b>Settings</b>, paste the number into <b>Mendeley client ID</b> and the code into <b>Mendeley client secret</b>. Click <span class="btn">Save settings</span>.</li>
+  <li>At the top right, an orange button <b>Sign in to Mendeley</b> appears. Click it, sign in with your Mendeley account and click <i>Allow</i>.</li>
+  <li>You are back in the app and the Mendeley badge is green. You only need to sign in again if you change the ID or secret.</li>
+</ol>
+<figure><img src="img/04-mendeley-sign-in-button.png"><figcaption>Once ID and secret are saved, “Sign in to Mendeley” appears at the top right.</figcaption></figure>
+
+<h2 class="page">4. Other settings</h2>
+<table>
+  <tr><th style="width:32%">Setting</th><th>What it does</th></tr>
+  <tr><td><b>Unpaywall e-mail</b></td><td>Enter any e-mail address. The app then downloads free (open-access) PDFs automatically. The address is only sent to Unpaywall as a contact.</td></tr>
+  <tr><td><b>Library link</b></td><td>Where “Warwick Library” buttons lead. Default: Warwick Library Search. Users at another university can paste their own library's search link here, with <code>{doi}</code> where the article's DOI goes.</td></tr>
+  <tr><td><b>PDF library folder</b></td><td>Where your PDFs are stored. Default: <i>Documents → DBA Library</i>.</td></tr>
+  <tr><td><b>Watched downloads folder</b></td><td>Where your browser saves downloads, usually <i>Downloads</i>. The app picks up new PDFs from here.</td></tr>
+  <tr><td><b>GoodNotes folder</b></td><td>A folder in iCloud Drive that the app copies PDFs into for GoodNotes.</td></tr>
+  <tr><td><b>Scopus institutional token</b></td><td>Optional. If your library gives you one, Scopus also returns abstracts and all author names.</td></tr>
+</table>
+<h3>Journal rankings (for filtering by quality)</h3>
+<ol>
+  <li><b>ABS Academic Journal Guide (AJG):</b> download the list from <b>charteredabs.org</b> (registration needed). Open it in Excel or Numbers and save it as <b>CSV</b>.</li>
+  <li><b>VHB Rating:</b> download the list from <b>vhbonline.org</b> and save it as CSV.</li>
+  <li>At the bottom of <b>Settings</b>, under <i>Journal rankings</i>, click <i>Choose File</i> next to <b>AJG / ABS CSV</b> and <b>VHB CSV</b>. The app shows how many journals it loaded.</li>
+</ol>
+
+<h2 class="page">5. Search for articles</h2>
+<ol>
+  <li>Click <b>Search</b> at the top and type your search terms, for example <code>dynamic capabilities AND digital transformation</code>.</li>
+  <li>Optionally set <b>Years</b> and <b>Min citations</b>.</li>
+  <li>Click <span class="btn">Search Scopus</span>.</li>
+</ol>
+<h3>Journal quality filter</h3>
+<p>Click one of the buttons next to <b>Journal quality</b> to show only articles from journals with at least that rating. The results change instantly, without searching again:</p>
+<table>
+  <tr><th style="width:14%">Button</th><th>Shows journals rated at least …</th></tr>
+  <tr><td><b>Any</b></td><td>all journals, also unranked ones</td></tr>
+  <tr><td><b>1+</b></td><td>AJG 1 or VHB D (= every ranked journal)</td></tr>
+  <tr><td><b>2+</b></td><td>AJG 2 or VHB C</td></tr>
+  <tr><td><b>3+</b></td><td>AJG 3 or VHB B</td></tr>
+  <tr><td><b>4+</b></td><td>AJG 4 or VHB A</td></tr>
+  <tr><td><b>4*</b></td><td>AJG 4* or VHB A+ (world elite journals)</td></tr>
+</table>
+<p>The list next to the buttons decides which ranking counts: <i>AJG or VHB (best rating)</i>, <i>AJG / ABS only</i> or <i>VHB only</i>. <b>Sort by</b> lets you order the results by citations (default), journal rating, CiteScore or year. Tip: for strict filters like 4+ set <b>Fetch</b> to 500, so the app looks at more articles.</p>
+<figure><img src="img/05-search-form.png"><figcaption>Search terms and filters.</figcaption></figure>
+<p>Results are always sorted by <b>citations, highest first</b>. Each row shows the journal's AJG and VHB rating, its CiteScore and how often the article was cited. The links under each title open in your browser:</p>
+<ul>
+  <li><b>Cited by …</b> (or the number in the <i>Cited</i> column): the list of articles that cite this one in Scopus. Great for finding newer work that builds on a key paper.</li>
+  <li><b>DOI</b>: the article on the publisher's site. <b>Scopus</b>: the full Scopus record. <b>Google Scholar</b>: the article in Google Scholar (often with free versions and its own “Cited by” list).</li>
+  <li><b>Warwick Library</b>: the article in Warwick Library Search.</li>
+</ul>
+<p>Click <span class="btn2">+ Save</span> to add an article to your library.</p>
+<figure><img src="img/06-search-results.png"><figcaption>Results filtered to AJG 3 or better, sorted by citations, with “Cited by” and Google Scholar links.</figcaption></figure>
+<div class="box"><b>Search tips</b>
+<ul>
+  <li><code>AND</code> = both words must appear; <code>OR</code> = either; put phrases in quotes: <code>"absorptive capacity"</code>.</li>
+  <li><code>*</code> finds word endings: <code>innovat*</code> finds innovation, innovative, innovating.</li>
+  <li>Experts can tick <i>Advanced Scopus query</i> and use full Scopus syntax, e.g. <code>TITLE("family firm*") AND AUTHOR-NAME(chrisman)</code>.</li>
+</ul></div>
+
+<h2 class="page">6. Get the PDFs and organise your library</h2>
+<p>Click <b>Library</b> at the top. Each saved article has buttons:</p>
+<figure><img src="img/07-library.png"><figcaption>The library: an article to fetch, one waiting for its download, and one with PDF and Mendeley copy.</figcaption></figure>
+<ol>
+  <li>Click <span class="btn">Get PDF</span>.
+    <ul>
+      <li>If a free version exists, the app downloads it right away.</li>
+      <li>If not, <b>Warwick Library</b> opens in your browser. Sign in with your university account if asked, open the full text and click the publisher's <i>Download PDF</i> button.</li>
+    </ul></li>
+  <li>The article shows <i>Waiting for download…</i>. Within a few seconds of your download, the app finds the PDF in your Downloads folder, renames it (<code>Author_Year_Title.pdf</code>), moves it into your PDF library and sends it to Mendeley.</li>
+  <li>If you already have the PDF, use <span class="btn2">Attach PDF file…</span> instead.</li>
+</ol>
+<div class="box warn"><b>Why one click per article?</b> University library rules forbid automated mass downloading. The app never downloads from the library by itself: you click download, the app does the filing.</div>
+<p>Once the PDF is there:</p>
+<ul>
+  <li><span class="btn">Open PDF</span> opens it in Preview; <span class="btn2">Show in Finder</span> shows the file.</li>
+  <li><span class="btn2">Send to GoodNotes</span> copies it into your GoodNotes folder in iCloud Drive. In GoodNotes on your iPad: <i>+ → Import</i>, open <i>iCloud Drive → GoodNotes Inbox</i> and pick the file.</li>
+  <li><span class="btn2">Add to Mendeley</span> / <span class="btn2">Sync to Mendeley</span> sends the article (and PDF) to Mendeley if it is not there yet.</li>
+  <li>Write notes into the <i>Notes…</i> box; they are saved automatically.</li>
+</ul>
+
+<h2 class="page">7. Search history and PDF report</h2>
+<p>Every search is recorded automatically, with date, search terms, the exact Scopus query, the filters and the number of results. This documents your literature search, for example for the methodology chapter of your thesis.</p>
+<figure><img src="img/09-history.png"><figcaption>The History tab. Click a row to run that search again; ✕ removes it.</figcaption></figure>
+<ul>
+  <li><span class="btn">Export as PDF</span> creates a formatted report and opens it in Preview. Tick <i>include saved articles</i> to add your library. Reports are saved in <i>DBA Library → Search logs</i>.</li>
+  <li><span class="btn2">Show log file in Finder</span> shows the history as a spreadsheet file (CSV) that opens in Excel or Numbers.</li>
+</ul>
+<figure><img src="img/10-history-pdf.png" style="width:80%"><figcaption>The exported search log.</figcaption></figure>
+
+<h2 class="page">8. Troubleshooting</h2>
+<table>
+  <tr><th style="width:34%">Problem</th><th>What to do</th></tr>
+  <tr><td>The app does not open / “cannot be verified”</td><td>See step 1.4: <i>System Settings → Privacy &amp; Security → Open Anyway</i>.</td></tr>
+  <tr><td>“Scopus key missing” or the test fails</td><td>Check that you copied the whole key without spaces, paste it again and click <i>Save settings</i>, then <i>Test Scopus key</i>. Create your Elsevier account with your university e-mail so it is linked to your university's Scopus access.</td></tr>
+  <tr><td>Mendeley sign-in fails</td><td>The redirect URL on dev.mendeley.com must be exactly <code>http://localhost:8765/auth/mendeley/callback</code>. Check client ID and secret, save, and click <i>Sign in to Mendeley</i> again.</td></tr>
+  <tr><td>A downloaded PDF is not picked up</td><td>Make sure the browser saved it in your Downloads folder (or change <i>Watched downloads folder</i>). Click <span class="btn2">Check Downloads folder</span> in Library, or use <span class="btn2">Attach PDF file…</span>.</td></tr>
+  <tr><td>No AJG / VHB ratings shown</td><td>Upload the ranking lists as CSV (section 4). The file needs a journal title column and a rating column.</td></tr>
+  <tr><td>“Could not reach Mendeley”</td><td>You are offline. The PDF is still saved; click <i>Sync to Mendeley</i> later.</td></tr>
+  <tr><td>Where is my data?</td><td>PDFs: <i>Documents → DBA Library</i>. Keys, library list and history: <code>~/Library/Application Support/DBA Research</code>.</td></tr>
+</table>
+
+</body>
+</html>

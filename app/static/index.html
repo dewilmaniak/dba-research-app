@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DBA Research</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>DBA Research</h1>
+  <nav>
+    <button class="tab active" data-tab="search">Search</button>
+    <button class="tab" data-tab="library">Library <span id="lib-count" class="pill"></span></button>
+    <button class="tab" data-tab="history">History</button>
+    <button class="tab" data-tab="settings">Settings</button>
+  </nav>
+  <div id="connections"></div>
+</header>
+
+<div id="banner" class="banner hidden"></div>
+
+<main>
+  <!-- SEARCH -->
+  <section id="tab-search" class="panel">
+    <form id="search-form">
+      <div class="row">
+        <input id="q" placeholder="e.g. dynamic capabilities AND digital transformation" required>
+        <button type="submit" class="primary">Search Scopus</button>
+      </div>
+      <div class="row filters">
+        <label><input type="checkbox" id="raw"> Advanced Scopus query</label>
+        <label>Years <input id="yf" type="number" min="1950" max="2100" placeholder="from"> – <input id="yt" type="number" min="1950" max="2100" placeholder="to"></label>
+        <label>Min citations <input id="min-cit" type="number" min="0" value="0"></label>
+        <label>Subjects
+          <select id="subj">
+            <option value="BUSI,ECON,SOCI,DECI,PSYC">Business, Econ, Social sci., Decision, Psych</option>
+            <option value="BUSI">Business, Management &amp; Accounting</option>
+            <option value="">All subject areas</option>
+          </select>
+        </label>
+        <label>Fetch <select id="max"><option>50</option><option selected>100</option><option>200</option><option>500</option></select></label>
+      </div>
+      <div class="row quality-row">
+        <span class="qlabel">Journal quality</span>
+        <div class="seg" id="quality-seg">
+          <button type="button" data-q="0" title="All journals, ranked or not">Any</button>
+          <button type="button" data-q="1">1+</button>
+          <button type="button" data-q="2">2+</button>
+          <button type="button" data-q="3">3+</button>
+          <button type="button" data-q="4">4+</button>
+          <button type="button" data-q="5">4*</button>
+        </div>
+        <select id="q-src" title="Which ranking list counts">
+          <option value="either">AJG or VHB (best rating)</option>
+          <option value="ajg">AJG / ABS only</option>
+          <option value="vhb">VHB only</option>
+        </select>
+        <span id="q-meaning" class="muted"></span>
+        <label class="sortby">Sort by
+          <select id="sort-by">
+            <option value="cited">Citations (highest first)</option>
+            <option value="quality">Journal rating (best first)</option>
+            <option value="citescore">CiteScore</option>
+            <option value="year">Newest</option>
+          </select>
+        </label>
+      </div>
+    </form>
+    <p id="search-info" class="muted"></p>
+    <table id="results" class="hidden">
+      <thead><tr><th>Article</th><th>Journal</th><th title="ABS Academic Journal Guide">AJG</th><th>VHB</th><th>CiteScore</th><th title="Times cited in Scopus. Click to see the citing articles.">Cited ▼</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <!-- LIBRARY -->
+  <section id="tab-library" class="panel hidden">
+    <div class="row">
+      <input id="lib-filter" placeholder="Filter library…">
+      <button id="scan-btn">Check Downloads folder</button>
+    </div>
+    <p class="muted">Workflow: <b>Get PDF</b> tries a free open-access copy first. If there is none, it opens Warwick Library: sign in, download the PDF, and the app picks it up from your Downloads folder, renames it and sends it to Mendeley.</p>
+    <div id="library"></div>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="tab-history" class="panel hidden">
+    <div class="row">
+      <button id="hist-export" class="primary">Export as PDF</button>
+      <label><input type="checkbox" id="hist-articles" checked> include saved articles</label>
+      <button id="hist-csv">Show log file in Finder</button>
+    </div>
+    <p class="muted">Every Scopus search is recorded here with its filters and result counts, so you can document your literature search (e.g. for the methodology chapter). Click a search to run it again.</p>
+    <table id="history" class="hidden">
+      <thead><tr><th>Date</th><th>Search terms</th><th>Filters</th><th class="num">In Scopus</th><th class="num">After filters</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p id="hist-empty" class="muted hidden">No searches yet.</p>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="tab-settings" class="panel hidden">
+    <details id="getting-started" class="help">
+      <summary>Getting started: what you need</summary>
+      <ol>
+        <li><b>Scopus API key</b> (required): sign in at <a href="https://dev.elsevier.com/apikey/manage" target="_blank">dev.elsevier.com</a> with your university account, create a key, paste it below and click <i>Test Scopus key</i>.</li>
+        <li><b>Mendeley</b> (optional): register an app at <a href="https://dev.mendeley.com/myapps.html" target="_blank">dev.mendeley.com/myapps</a> with redirect URL <code id="gs-redirect"></code> and flow <i>Authorization code</i>. Paste client ID and secret below, save, then click <i>Sign in to Mendeley</i> at the top.</li>
+        <li><b>Unpaywall e-mail</b> (optional): any e-mail address, used to fetch free open-access PDFs.</li>
+        <li><b>Library link</b>: points to Warwick Library Search by default. Users at other universities can put their own library's search or OpenAthens link here.</li>
+        <li><b>Journal rankings</b>: upload the ABS/AJG and VHB lists as CSV (bottom of this page) to filter by journal quality.</li>
+      </ol>
+    </details>
+    <h2>Connections</h2>
+    <div id="settings-status"></div>
+    <h2>API keys and folders</h2>
+    <p class="muted">Changes are saved on this Mac only and take effect immediately. Secret fields show only the last 4 characters; leave them empty to keep the current value.</p>
+    <form id="config-form" class="config"></form>
+    <div class="row">
+      <button id="config-save" class="primary">Save settings</button>
+      <button id="scopus-test" type="button">Test Scopus key</button>
+      <span id="config-msg" class="muted"></span>
+    </div>
+    <h2>Journal rankings</h2>
+    <p class="muted">Upload the ABS Academic Journal Guide (download it from the Chartered ABS website with your login and save as CSV) and the VHB-JOURQUAL list as CSV. The app needs a journal title column and a rating column; an ISSN column improves matching.</p>
+    <div class="row">
+      <label>AJG / ABS CSV <input type="file" id="ajg-file" accept=".csv"></label>
+      <label>VHB CSV <input type="file" id="vhb-file" accept=".csv"></label>
+    </div>
+    <p id="rank-status" class="muted"></p>
+  </section>
+</main>
+
+<template id="lib-item">
+  <article class="card">
+    <div class="card-head">
+      <div>
+        <h3 class="title"></h3>
+        <p class="meta"></p>
+      </div>
+      <div class="badges"></div>
+    </div>
+    <div class="actions"></div>
+    <textarea class="notes" placeholder="Notes…"></textarea>
+  </article>
+</template>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
