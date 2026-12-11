@@ -1,28 +1,88 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api/mendeley_auth.dart';
 import 'api/mendeley_client.dart';
 import 'api/mendeley_errors.dart';
+import 'api/open_access.dart';
+import 'api/scopus.dart';
 import 'data/library_db.dart';
+import 'data/rankings.dart';
+import 'data/research_db.dart';
+import 'services/pdf_inbox.dart';
 import 'services/secrets.dart';
+import 'services/speaker.dart';
 
-/// Everything the screens share: keys, the Mendeley login and the offline library.
+/// Plain settings (not secret), kept on the device.
+class Prefs {
+  static const unpaywallEmail = 'unpaywall_email';
+  static const mendeleyFolder = 'mendeley_folder';
+  static const libraryLink = 'library_link_template';
+  static const keepPdfsOffline = 'keep_pdfs_offline';
+}
+
+/// What happened when a search result was added to Mendeley.
+class AddResult {
+  AddResult(this.documentId, {required this.withPdf});
+  final String documentId;
+  final bool withPdf;
+}
+
+/// Everything the screens share: keys, the Mendeley login, the offline library, rankings, voice.
 class AppState extends ChangeNotifier {
-  AppState({required this.secrets, required this.auth, required this.client, required this.library});
+  AppState({
+    required this.secrets,
+    required this.auth,
+    required this.client,
+    required this.library,
+    required this.research,
+    required this.rankings,
+    required this.prefs,
+    Speaker? speaker,
+  }) : speaker = speaker ?? Speaker();
 
   static Future<AppState> create() async {
     final secrets = Secrets();
     final auth = MendeleyAuth(secrets);
     final dir = await getApplicationSupportDirectory();
+    final library = LibraryDb.open(dir.path);
     final state = AppState(
       secrets: secrets,
       auth: auth,
       client: MendeleyClient(auth),
-      library: LibraryDb.open(dir.path),
+      library: library,
+      research: ResearchDb(library.db, p.join(dir.path, 'saved-pdfs')),
+      rankings: Rankings(p.join(dir.path, 'rankings')),
+      prefs: await SharedPreferences.getInstance(),
+      speaker: Speaker(voicesDir: p.join(dir.path, 'voices')),
     );
+    await state.rankings.load();
+    await state._seedRankings();
+    state.speaker.prepareNeural(); // the English voice, once, in the background
     await state.refreshLogin();
     return state;
+  }
+
+  /// Copies the ranking lists that come with the app, unless the user imported their own.
+  Future<void> _seedRankings() async {
+    try {
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      final lists = <RankingKind, List<int>>{};
+      for (final kind in RankingKind.values) {
+        final asset = 'assets/rankings/${kind.name}.csv';
+        if (manifest.listAssets().contains(asset)) {
+          lists[kind] = (await rootBundle.load(asset)).buffer.asUint8List();
+        }
+      }
+      await rankings.seed(lists);
+    } catch (_) {
+      // no bundled lists: the user imports them in Settings
+    }
   }
 
   final Secrets secrets;
@@ -30,17 +90,85 @@ class AppState extends ChangeNotifier {
   final MendeleyClient client;
   final LibraryDb library;
 
+  /// The shortlist ("Saved") and the search log; kept when signing out of Mendeley.
+  final ResearchDb research;
+
+  /// Bumped when the shortlist or the search log changes.
+  int savedVersion = 0;
+  final Rankings rankings;
+  final SharedPreferences prefs;
+  final Speaker speaker;
+
   bool configured = false;
   bool signedIn = false;
+  bool hasScopusKey = false;
   bool syncing = false;
 
   /// Bumped after every sync so lists reload.
   int libraryVersion = 0;
 
+  String get mendeleyFolder => prefs.getString(Prefs.mendeleyFolder) ?? 'DBA Research';
+  String get unpaywallEmail => prefs.getString(Prefs.unpaywallEmail) ?? '';
+  String get libraryLinkTemplate => prefs.getString(Prefs.libraryLink) ?? defaultLibraryLink;
+
+  Future<void> setPref(String key, String value) async {
+    value.trim().isEmpty ? await prefs.remove(key) : await prefs.setString(key, value.trim());
+    notifyListeners();
+  }
+
   Future<void> refreshLogin() async {
     configured = await auth.configured;
     signedIn = await auth.signedIn;
+    hasScopusKey = await secrets.read(Secrets.scopusKey) != null;
     notifyListeners();
+  }
+
+  Future<ScopusClient> scopus() async {
+    final key = await secrets.read(Secrets.scopusKey);
+    if (key == null) throw const ScopusException('Enter your Scopus API key in Settings first.');
+    return ScopusClient(apiKey: key, instToken: await secrets.read(Secrets.scopusInstToken));
+  }
+
+  /// Download every PDF of the library after a sync, so all of it can be read offline.
+  bool get keepPdfsOffline => prefs.getBool(Prefs.keepPdfsOffline) ?? true;
+
+  Future<void> setKeepPdfsOffline(bool on) async {
+    await prefs.setBool(Prefs.keepPdfsOffline, on);
+    notifyListeners();
+    if (on) downloadMissingPdfs();
+  }
+
+  /// PDFs being fetched for offline use: (done, total), or null when idle.
+  (int, int)? pdfDownload;
+
+  int get missingPdfCount => library.missingPdfs().length;
+
+  /// Fetch the PDFs that are not on this device yet; stops quietly when the network goes away.
+  Future<void> downloadMissingPdfs() async {
+    if (pdfDownload != null) return;
+    final missing = library.missingPdfs();
+    if (missing.isEmpty) return;
+    pdfDownload = (0, missing.length);
+    notifyListeners();
+    try {
+      for (final (i, f) in missing.indexed) {
+        try {
+          await library.ensurePdf(client, f);
+        } on Offline {
+          return;
+        } on NotSignedIn {
+          return;
+        } on MendeleyException {
+          // a single broken file should not stop the others
+        }
+        pdfDownload = (i + 1, missing.length);
+        libraryVersion++;
+        notifyListeners();
+      }
+    } finally {
+      pdfDownload = null;
+      notifyListeners();
+    }
   }
 
   Future<SyncResult> sync() async {
@@ -49,6 +177,7 @@ class AppState extends ChangeNotifier {
     try {
       final r = await library.sync(client);
       libraryVersion++;
+      if (keepPdfsOffline) downloadMissingPdfs();
       return r;
     } on NotSignedIn {
       await refreshLogin();
@@ -60,6 +189,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    await speaker.stop();
     await auth.signOut();
     library.clear(); // the local copy belongs to the account that signed out
     libraryVersion++;
@@ -80,5 +210,137 @@ class AppState extends ChangeNotifier {
     } else {
       await refreshLogin();
     }
+  }
+
+  /// Adds a search result to Mendeley (details from the Mendeley catalogue, ratings as tags) into
+  /// the DBA Research folder, with a free open-access PDF when Unpaywall finds one.
+  Future<AddResult> addToMendeley(Article a) async {
+    final catalog = a.doi == null ? null : await client.catalogByDoi(a.doi!);
+    final doc = await client.createDocument(documentBody(a, catalog));
+    final id = doc['id'] as String;
+    await client.addToFolder(await client.folderId(mendeleyFolder), id);
+    var withPdf = false;
+    if (a.doi != null && unpaywallEmail.isNotEmpty) {
+      final pdf = await OpenAccess(unpaywallEmail).download(a.doi!);
+      if (pdf != null) {
+        await client.attachFile(
+            id, pdf, pdfFileName(firstAuthor: a.authors.firstOrNull, year: a.year, title: a.title));
+        withPdf = true;
+      }
+    }
+    await _quietSync();
+    return AddResult(id, withPdf: withPdf);
+  }
+
+  /// Uploads a PDF the person picked (for example one downloaded from the library) to a paper.
+  Future<void> attachPdf(Paper paper, List<int> bytes) async {
+    if (!isPdf(bytes)) throw const MendeleyException('That file is not a PDF.');
+    final first = ((paper.doc['authors'] as List?)?.firstOrNull as Map?)?['last_name'] as String?;
+    await client.attachFile(paper.id, bytes, pdfFileName(firstAuthor: first, year: paper.year, title: paper.title));
+    await _quietSync();
+  }
+
+  Future<void> _quietSync() async {
+    try {
+      await sync();
+    } on MendeleyException {
+      // the next sync picks it up
+    }
+  }
+
+  /// Ratings for a Mendeley paper, from its ISSN or journal name.
+  ({String? ajg, String? vhb}) rate(Paper paper) => rankings.rate(
+      issn: formatIssn(paper.identifiers['issn'] as String?),
+      eissn: formatIssn(paper.identifiers['eissn'] as String?),
+      journal: paper.source);
+
+  /// DOIs and Scopus ids already in the Mendeley library, to mark search results.
+  ({Set<String> dois, Set<String> eids}) libraryIds() {
+    final dois = <String>{}, eids = <String>{};
+    for (final paper in library.papers()) {
+      if (paper.doi != null) dois.add(paper.doi!.toLowerCase());
+      final eid = paper.identifiers['scopus'];
+      if (eid is String) eids.add(eid);
+    }
+    return (dois: dois, eids: eids);
+  }
+
+  void rankingsChanged() => notifyListeners();
+
+  void savedChanged() {
+    savedVersion++;
+    notifyListeners();
+  }
+
+  // --- shortlist ("Saved"), as in the desktop app ---
+
+  void saveArticle(Article a) {
+    research.save(a);
+    savedChanged();
+  }
+
+  void removeSaved(String eid) {
+    research.remove(eid);
+    savedChanged();
+  }
+
+  /// A free open-access PDF first. Without one, the article waits for a PDF the person downloads
+  /// from the library by hand ([libraryUrl] is opened by the screen); returns whether a PDF came.
+  Future<bool> fetchPdf(SavedArticle a) async {
+    if (a.doi != null && unpaywallEmail.isNotEmpty) {
+      final pdf = await OpenAccess(unpaywallEmail).download(a.doi!);
+      if (pdf != null) {
+        await research.storePdf(a.eid, pdf);
+        savedChanged();
+        return true;
+      }
+    }
+    research.setAwaiting(a.eid, true);
+    savedChanged();
+    return false;
+  }
+
+  void cancelWaiting(SavedArticle a) {
+    research.setAwaiting(a.eid, false);
+    savedChanged();
+  }
+
+  Future<void> storeSavedPdf(SavedArticle a, List<int> bytes) async {
+    if (!isPdf(bytes)) throw const MendeleyException('That file is not a PDF.');
+    await research.storePdf(a.eid, bytes);
+    savedChanged();
+  }
+
+  /// Files PDFs found in Downloads for articles waiting for one; returns their titles.
+  Future<List<String>> checkDownloads() async {
+    final waiting = research.saved().where((a) => a.status == SavedStatus.awaitingPdf).toList();
+    final found = await findDownloadedPdfs(waiting);
+    for (final (a, file) in found) {
+      await research.storePdf(a.eid, await file.readAsBytes());
+    }
+    if (found.isNotEmpty) savedChanged();
+    return [for (final (a, _) in found) a.title];
+  }
+
+  /// Creates the Mendeley document once (folder, catalogue details, ratings as tags) and uploads
+  /// the stored PDF once. Returns whether a PDF was uploaded now.
+  Future<bool> savedToMendeley(SavedArticle a) async {
+    var docId = a.mendeleyId;
+    if (docId == null) {
+      final article = a.toArticle();
+      final catalog = a.doi == null ? null : await client.catalogByDoi(a.doi!);
+      docId = (await client.createDocument(documentBody(article, catalog)))['id'] as String;
+      research.setMendeley(a.eid, docId, withPdf: false);
+      await client.addToFolder(await client.folderId(mendeleyFolder), docId);
+    }
+    var uploaded = false;
+    if (a.hasPdf && !a.pdfInMendeley) {
+      await client.attachFile(docId, await File(a.pdfPath!).readAsBytes(), a.fileName);
+      research.setMendeley(a.eid, docId, withPdf: true);
+      uploaded = true;
+    }
+    savedChanged();
+    await _quietSync();
+    return uploaded;
   }
 }

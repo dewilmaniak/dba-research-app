@@ -70,6 +70,66 @@ class MendeleyClient {
       [for (final d in await all('/folders/$folderId/documents', docType)) d['id'] as String];
   Future<List<Map<String, dynamic>>> files() => all('/files', fileType);
 
+  Future<http.Response> _send(String method, String path, {Map<String, String> headers = const {}, Object? body}) async {
+    final req = http.Request(method, Uri.parse('$mendeleyApi$path'))
+      ..headers.addAll({'Authorization': 'Bearer ${await auth.accessToken()}', 'User-Agent': userAgent, ...headers});
+    if (body is List<int>) {
+      req.bodyBytes = body; // raw file bytes, never a form upload (Mendeley would keep the envelope)
+    } else if (body != null) {
+      req.body = jsonEncode(body);
+    }
+    try {
+      final r = await http.Response.fromStream(await _http.send(req).timeout(const Duration(minutes: 2)));
+      _check(r);
+      return r;
+    } on SocketException {
+      throw const Offline();
+    } on TimeoutException {
+      throw const Offline();
+    } on http.ClientException {
+      throw const Offline();
+    }
+  }
+
+  /// The richer Mendeley catalogue record for a DOI (abstract, all authors), if there is one.
+  Future<Map<String, dynamic>?> catalogByDoi(String doi) async {
+    try {
+      final r = await _get(Uri.parse('$mendeleyApi/catalog').replace(queryParameters: {'doi': doi, 'view': 'bib'}), docType);
+      final list = jsonDecode(r.body) as List;
+      return list.isEmpty ? null : (list.first as Map).cast<String, dynamic>();
+    } on MendeleyException catch (e) {
+      if (e is NotSignedIn || e is Offline) rethrow;
+      return null; // not in the catalogue
+    }
+  }
+
+  Future<Map<String, dynamic>> createDocument(Map<String, dynamic> body) async {
+    final r = await _send('POST', '/documents', headers: {'Content-Type': docType, 'Accept': docType}, body: body);
+    return (jsonDecode(r.body) as Map).cast<String, dynamic>();
+  }
+
+  Future<void> attachFile(String documentId, List<int> pdf, String fileName) => _send('POST', '/files',
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': 'attachment; filename="${fileName.replaceAll('"', '')}"',
+        'Link': '<$mendeleyApi/documents/$documentId>; rel="document"',
+        'Accept': fileType,
+      },
+      body: pdf);
+
+  /// The id of the top-level folder [name], made if it does not exist yet.
+  Future<String> folderId(String name) async {
+    for (final f in await folders()) {
+      if (f['name'] == name && f['parent_id'] == null) return f['id'] as String;
+    }
+    final r = await _send('POST', '/folders',
+        headers: {'Content-Type': folderType, 'Accept': folderType}, body: {'name': name});
+    return (jsonDecode(r.body) as Map)['id'] as String;
+  }
+
+  Future<void> addToFolder(String folderId, String documentId) =>
+      _send('POST', '/folders/$folderId/documents', headers: {'Content-Type': docType}, body: {'id': documentId});
+
   /// The PDF bytes of a Mendeley file, checked against its expected [size].
   Future<Uint8List> downloadFile(String fileId, {int? size}) async {
     final req = http.Request('GET', Uri.parse('$mendeleyApi/files/$fileId'))

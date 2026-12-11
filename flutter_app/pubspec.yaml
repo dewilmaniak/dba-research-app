@@ -43,6 +43,13 @@ dependencies:
   pdfrx: ^3.0.0
   webview_flutter: ^4.14.1
   url_launcher: ^6.3.3
+  flutter_tts: ^4.2.5
+  file_picker: ^13.6.1
+  share_plus: ^13.3.1
+  pdf: ^3.13.1
+  sherpa_onnx: 1.13.8 # 2.x dropped the built-in espeak pronunciation the voices need
+  audioplayers: ^6.8.1
+  archive: ^4.7.1
 
 dev_dependencies:
   flutter_test:
@@ -62,6 +69,10 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # Ranking lists to preload (ajg.csv, vhb.csv). Kept out of git, see .gitignore.
+  assets:
+    - assets/rankings/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

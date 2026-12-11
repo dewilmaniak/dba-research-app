@@ -46,3 +46,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Journal rankings (AJG, VHB) belong to their publishers: bundled into local builds, never committed
+/assets/rankings/*
+!/assets/rankings/.gitkeep

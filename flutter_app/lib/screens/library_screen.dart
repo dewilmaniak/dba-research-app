@@ -169,7 +169,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
               child: Text(
                 app.library.lastSync == null
                     ? (app.syncing ? 'Loading your library…' : 'Not synced yet.')
-                    : '${papers.length} of ${all.length} papers · synced ${_ago(app.library.lastSync!)}',
+                    : [
+                        '${papers.length} of ${all.length} papers · synced ${_ago(app.library.lastSync!)}',
+                        if (app.pdfDownload case (final done, final total)) 'saving PDFs for offline use $done of $total'
+                        else if (app.missingPdfCount case final n when n > 0) '$n PDFs not on this device yet',
+                      ].join(' · '),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),

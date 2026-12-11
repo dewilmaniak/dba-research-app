@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
 import '../api/mendeley_client.dart';
+import '../api/mendeley_errors.dart';
 
 /// A paper of the Mendeley library, as shown in the list.
 class Paper {
@@ -80,8 +81,21 @@ class LibraryDb {
                                           size INTEGER, created TEXT);
       CREATE INDEX IF NOT EXISTS idx_m_files_doc ON m_files(document_id);
       CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE IF NOT EXISTS journal_metrics (issn TEXT PRIMARY KEY, citescore REAL, fetched_at TEXT);
     ''');
   }
+
+  /// CiteScore cached for 30 days (null value = Scopus has none). Returns (found, value).
+  (bool, double?) cachedCiteScore(String issn) {
+    final r = db.select('SELECT citescore, fetched_at FROM journal_metrics WHERE issn = ?', [issn]);
+    if (r.isEmpty) return (false, null);
+    final at = DateTime.tryParse(r.first['fetched_at'] as String);
+    if (at == null || DateTime.now().difference(at).inDays > 30) return (false, null);
+    return (true, (r.first['citescore'] as num?)?.toDouble());
+  }
+
+  void cacheCiteScore(String issn, double? value) => db.execute(
+      'INSERT OR REPLACE INTO journal_metrics VALUES (?, ?, ?)', [issn, value, DateTime.now().toIso8601String()]);
 
   factory LibraryDb.open(String dir) {
     Directory(dir).createSync(recursive: true);
@@ -230,11 +244,29 @@ class LibraryDb {
 
   bool hasPdf(MendeleyFile f) => pdfFile(f).existsSync();
 
+  /// Files whose PDF is not on this device yet.
+  List<MendeleyFile> missingPdfs() => [
+        for (final r in db.select('SELECT id, document_id, file_name, filehash, size FROM m_files'))
+          MendeleyFile(
+            id: r['id'] as String,
+            documentId: r['document_id'] as String,
+            fileName: r['file_name'] as String?,
+            filehash: r['filehash'] as String?,
+            size: r['size'] as int?,
+          ),
+      ].where((f) => !hasPdf(f)).toList();
+
   /// The PDF on this device, downloaded from Mendeley the first time.
   Future<File> ensurePdf(MendeleyClient client, MendeleyFile f) async {
     final file = pdfFile(f);
     if (file.existsSync()) return file;
-    final Uint8List data = await client.downloadFile(f.id, size: f.size);
+    final Uint8List data;
+    try {
+      data = await client.downloadFile(f.id, size: f.size);
+    } on Offline {
+      throw const Offline('This PDF is not on this device yet. Open it once while online, '
+          'or turn on “Keep all Mendeley PDFs on this device” in Settings.');
+    }
     await file.parent.create(recursive: true);
     final part = File('${file.path}.part');
     await part.writeAsBytes(data, flush: true);

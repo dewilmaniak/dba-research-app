@@ -1,9 +1,11 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/mendeley_auth.dart';
 import '../api/mendeley_errors.dart';
 import '../app_state.dart';
+import '../data/rankings.dart';
 import '../services/secrets.dart';
 import 'sign_in.dart';
 
@@ -68,11 +70,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     }
     await app.saveKeys(values);
+    for (final e in _prefDrafts.entries) {
+      await app.setPref(e.key, e.value);
+    }
+    _prefDrafts.clear();
     await _load();
     if (!mounted) return;
     setState(() => _saving = false);
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Settings saved on this device.')));
   }
+
+  Future<void> _importRanking(RankingKind kind) async {
+    final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['csv', 'txt']);
+    if (file == null) return;
+    String msg;
+    try {
+      final n = await app.rankings.import(await file.readAsBytes(), kind, file.name);
+      app.rankingsChanged();
+      msg = '$n journals imported.';
+    } on FormatException catch (e) {
+      msg = e.message;
+    }
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Widget _prefField(String key, String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextFormField(
+          key: ValueKey('$key:$value'),
+          initialValue: value,
+          autocorrect: false,
+          decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+          onFieldSubmitted: (v) => app.setPref(key, v),
+          onChanged: (v) => _prefDrafts[key] = v,
+        ),
+      );
+
+  final _prefDrafts = <String, String>{};
 
   @override
   Widget build(BuildContext context) {
@@ -170,8 +204,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
               alignment: Alignment.centerLeft,
               child: FilledButton(onPressed: _saving ? null : _save, child: const Text('Save')),
             ),
-            const SizedBox(height: 8),
-            Text('Scopus search arrives in a later version; the key is kept for it.', style: t.bodySmall),
+            const SizedBox(height: 28),
+            Text('Journal rankings', style: t.titleLarge),
+            Text('Import the AJG (ABS) and VHB-JOURQUAL lists as CSV files. They stay on this device and rate '
+                'search results and papers.', style: t.bodySmall),
+            const SizedBox(height: 12),
+            for (final kind in RankingKind.values)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(
+                        '${kind == RankingKind.ajg ? 'AJG / ABS' : 'VHB-JOURQUAL'}: '
+                        '${(kind == RankingKind.ajg ? app.rankings.ajg : app.rankings.vhb).journals} journals'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _importRanking(kind),
+                    icon: const Icon(Icons.upload_file),
+                    label: const Text('Import CSV…'),
+                  ),
+                ]),
+              ),
+            for (final err in app.rankings.errors) Text(err, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            const SizedBox(height: 28),
+            Text('Offline', style: t.titleLarge),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Keep all Mendeley PDFs on this device'),
+              subtitle: const Text('After each sync, PDFs that are not here yet are downloaded, so you can read and '
+                  'listen to every paper without internet.'),
+              value: app.keepPdfsOffline,
+              onChanged: app.setKeepPdfsOffline,
+            ),
+            const SizedBox(height: 28),
+            Text('Adding papers', style: t.titleLarge),
+            const SizedBox(height: 12),
+            _prefField(Prefs.mendeleyFolder, 'Mendeley folder for new papers', app.mendeleyFolder),
+            _prefField(Prefs.unpaywallEmail, 'E-mail for Unpaywall (finds free PDFs)', app.unpaywallEmail),
+            _prefField(Prefs.libraryLink, 'Library search link ({doi} is filled in)', app.libraryLinkTemplate),
+            Text('The library link opens your university library for papers without a free PDF. '
+                'Download the PDF there yourself, then use “Attach PDF” on the paper.', style: t.bodySmall),
           ],
         ),
       ),

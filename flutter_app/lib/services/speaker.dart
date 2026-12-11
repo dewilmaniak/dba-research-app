@@ -1,0 +1,446 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:pdfrx/pdfrx.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'neural_voice.dart';
+
+enum ListenWhat { abstract, article }
+
+enum ListenState { idle, playing, paused }
+
+/// Reads papers aloud, offline: English with the built-in natural voice (Kokoro) when it has been
+/// downloaded, everything else (and English without it) with the device's own voices (Apple, Google,
+/// Microsoft). Nothing is sent anywhere. Text is spoken in short pieces; where it stopped is kept
+/// per paper so listening can go on later.
+class Speaker extends ChangeNotifier {
+  Speaker({FlutterTts? tts, String? voicesDir})
+      : _tts = tts ?? FlutterTts(),
+        neuralStore = voicesDir == null ? null : NeuralVoiceStore(voicesDir);
+
+  final FlutterTts _tts;
+
+  /// The downloaded natural voices; null in tests.
+  final NeuralVoiceStore? neuralStore;
+  NeuralSynth? _synth;
+  AudioPlayer? _player;
+  StreamSubscription<void>? _completeSub;
+
+  /// The natural voice reading now, or null when the device's voice reads.
+  NeuralModel? neural;
+
+  /// True while the natural voice prepares the next piece.
+  bool preparing = false;
+
+  /// Why the natural voice was not used for the current text, if it failed.
+  String? neuralError;
+
+  final _ahead = <int, Future<String>>{}; // piece index → WAV file being made or made
+  Completer<void>? _pieceDone;
+  bool _audioStarted = false; // the current piece is playing (or paused) in the audio player
+  int _stalls = 0; // pauses between pieces because the voice could not keep up
+  var state = ListenState.idle;
+  String? paperId;
+  String? title;
+  ListenWhat what = ListenWhat.abstract;
+  List<String> pieces = const [];
+  int index = 0;
+  double speed = 1.0;
+  int _run = 0; // a new run stops the loop of the previous one
+  bool _ready = false;
+
+  double get progress => pieces.isEmpty ? 0 : index / pieces.length;
+
+  Future<void> _setup() async {
+    if (_ready) return;
+    _ready = true;
+    await _tts.awaitSpeakCompletion(true);
+    speed = (await SharedPreferences.getInstance()).getDouble('listen_speed') ?? 1.0;
+  }
+
+  bool isPlaying(String id, ListenWhat w) => paperId == id && what == w && state != ListenState.idle;
+
+  /// Start (or continue where it stopped) reading [text] of paper [id].
+  Future<void> play({required String id, required String title, required ListenWhat what, required String text}) async {
+    await _setup();
+    final run = ++_run;
+    await _tts.stop();
+    await _stopAudio();
+    _clearAhead();
+    paperId = id;
+    this.title = title;
+    this.what = what;
+    pieces = splitForSpeech(text);
+    final saved = (await SharedPreferences.getInstance()).getInt(_key) ?? 0;
+    index = saved < pieces.length ? saved : 0;
+    final language = guessLanguage(text);
+    await _tts.setLanguage(language);
+    await _useBestVoice(language);
+    await _applySpeed();
+    await _pickNeural(language);
+    state = ListenState.playing;
+    notifyListeners();
+    await _loop(run);
+  }
+
+  String get _key => 'listen:$paperId:${what.name}';
+
+  Future<void> _loop(int run) async {
+    while (run == _run && state == ListenState.playing && index < pieces.length) {
+      if (neural != null) {
+        try {
+          if (!await _speakNeural(run)) return; // paused before playing, stopped or replaced
+        } catch (e) {
+          // the natural voice failed: go on with the device's voice
+          neuralError = '$e'.replaceFirst('Exception: ', '');
+          neural = null;
+          preparing = false;
+          _clearAhead();
+          notifyListeners();
+          continue;
+        }
+      } else {
+        await _tts.speak(pieces[index]);
+      }
+      if (run != _run || state != ListenState.playing) return; // paused, stopped or replaced
+      index++;
+      await (await SharedPreferences.getInstance()).setInt(_key, index);
+      notifyListeners();
+    }
+    if (run == _run && index >= pieces.length) {
+      await (await SharedPreferences.getInstance()).remove(_key); // finished: start at the top next time
+      state = ListenState.idle;
+      notifyListeners();
+    }
+  }
+
+  Future<void> pause() async {
+    if (state != ListenState.playing) return;
+    state = ListenState.paused;
+    if (neural != null && _audioStarted) {
+      notifyListeners();
+      await _player!.pause(); // the natural voice pauses mid-sentence and goes on from there
+      return;
+    }
+    _run++;
+    notifyListeners();
+    await _tts.stop(); // not every platform can pause: the current piece is read again on resume
+  }
+
+  Future<void> resume() async {
+    if (state != ListenState.paused) return;
+    state = ListenState.playing;
+    notifyListeners();
+    if (neural != null && _audioStarted) {
+      await _player!.resume();
+      return;
+    }
+    await _loop(++_run);
+  }
+
+  Future<void> stop() async {
+    _run++;
+    state = ListenState.idle;
+    preparing = false;
+    notifyListeners();
+    await _tts.stop();
+    await _stopAudio();
+    _clearAhead();
+  }
+
+  /// Jump [delta] pieces back or forward.
+  Future<void> skip(int delta) async {
+    if (pieces.isEmpty) return;
+    index = (index + delta).clamp(0, pieces.length - 1);
+    await (await SharedPreferences.getInstance()).setInt(_key, index);
+    if (state == ListenState.playing || (state == ListenState.paused && _audioStarted)) {
+      final run = ++_run;
+      await _tts.stop();
+      await _stopAudio();
+      state = ListenState.playing;
+      notifyListeners();
+      await _loop(run);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  Future<void> setSpeed(double s) async {
+    speed = s;
+    await (await SharedPreferences.getInstance()).setDouble('listen_speed', s);
+    await _applySpeed();
+    _clearAhead(); // pieces made at the old speed
+    notifyListeners();
+    if (state == ListenState.playing) {
+      final run = ++_run; // read the current piece again at the new speed
+      await _tts.stop();
+      await _stopAudio();
+      await _loop(run);
+    }
+  }
+
+  // ---- built-in natural voice ----
+
+  /// Speaks piece [index] with the natural voice. False when stopped, replaced or paused before it played.
+  Future<bool> _speakNeural(int run) async {
+    final i = index;
+    final first = !_ahead.containsKey(i);
+    preparing = true;
+    // show "preparing" only when the listener actually waits, not for a piece that is ready
+    Timer(const Duration(milliseconds: 300), () {
+      if (preparing) notifyListeners();
+    });
+    final wait = Stopwatch()..start();
+    final path = await _wav(i);
+    // A piece made ahead should be ready when the previous one ends. If the listener keeps waiting,
+    // this device is too slow for the voice: the device's own voice takes over.
+    if (!first && wait.elapsed > const Duration(seconds: 2) && ++_stalls >= 3) {
+      throw Exception('${neural!.title} is too slow on this device, so the device voice reads instead.');
+    }
+    if (i + 1 < pieces.length) _wav(i + 1).ignore(); // made while this one plays
+    preparing = false;
+    notifyListeners();
+    if (run != _run || state != ListenState.playing) {
+      if (state == ListenState.paused && run == _run) _run++; // paused while preparing: resume starts here again
+      return false;
+    }
+    final done = _pieceDone = Completer<void>();
+    _audioStarted = true;
+    await _player!.play(DeviceFileSource(path));
+    await done.future;
+    _audioStarted = false;
+    _forget(i);
+    return run == _run;
+  }
+
+  Future<String> _wav(int i) => _ahead[i] ??= () {
+        final f = _synth!.speak(neural!, neuralStore!.folder(neural!), pieces[i], speaker: neural!.speaker, speed: speed);
+        f.ignore(); // errors are handled where the piece is played
+        return f;
+      }();
+
+  void _forget(int i) {
+    final f = _ahead.remove(i);
+    f?.then<void>((path) async {
+      try {
+        await File(path).delete();
+      } on FileSystemException {
+        // already gone
+      }
+    }, onError: (_) {}).ignore();
+  }
+
+  void _clearAhead() {
+    for (final i in _ahead.keys.toList()) {
+      _forget(i);
+    }
+  }
+
+  Future<void> _stopAudio() async {
+    _audioStarted = false;
+    final done = _pieceDone;
+    if (done != null && !done.isCompleted) done.complete();
+    await _player?.stop();
+  }
+
+  void _ensureAudio() {
+    _synth ??= NeuralSynth();
+    if (_player == null) {
+      _player = AudioPlayer();
+      _completeSub = _player!.onPlayerComplete.listen((_) {
+        final done = _pieceDone;
+        if (done != null && !done.isCompleted) done.complete();
+      });
+    }
+  }
+
+  /// Uses the natural voice for [language] when it has been downloaded.
+  Future<void> _pickNeural(String language) async {
+    neural = null;
+    neuralError = null;
+    _stalls = 0;
+    final m = neuralModelFor(language);
+    if (m == null || neuralStore == null || !neuralStore!.installed(m)) return;
+    _ensureAudio();
+    neural = m;
+  }
+
+  bool _fetching = false;
+
+  /// Downloads the natural voices that are missing, once, in the background. Fails quietly
+  /// (offline, no space): the device's voice reads meanwhile and the next start tries again.
+  Future<void> prepareNeural() async {
+    final store = neuralStore;
+    if (store == null || _fetching) return;
+    _fetching = true;
+    try {
+      for (final m in neuralModels.where((m) => !store.installed(m))) {
+        try {
+          await store.install(m);
+        } catch (e) {
+          debugPrint('Natural voice ${m.id} not downloaded: $e');
+        }
+      }
+    } finally {
+      _fetching = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _completeSub?.cancel();
+    _player?.dispose();
+    _synth?.close();
+    super.dispose();
+  }
+
+  /// All voices of the device for [language] ("en-US" → every English voice), best first.
+  /// Network voices are left out: reading aloud works offline.
+  Future<List<TtsVoice>> voices(String language) async {
+    final lang = language.split(RegExp('[-_]')).first.toLowerCase();
+    final raw = (await _tts.getVoices as List?) ?? const [];
+    final list = [
+      for (final v in raw)
+        if (v is Map) TtsVoice.fromMap(v.cast<String, dynamic>()),
+    ].where((v) => v.language == lang && !v.needsNetwork && !v.isNovelty).toList()
+      ..sort((a, b) => b.score != a.score ? b.score.compareTo(a.score) : a.name.compareTo(b.name));
+    return list;
+  }
+
+  /// The best installed voice of the device for this language.
+  Future<void> _useBestVoice(String language) async {
+    final list = await voices(language);
+    if (list.isNotEmpty) await _tts.setVoice(list.first.toMap());
+  }
+
+  Future<void> _applySpeed() async {
+    // Apple voices: 0.5 is normal speed, 1.0 the fastest. Android and Windows: 1.0 is normal.
+    final rate = (Platform.isIOS || Platform.isMacOS) ? (0.5 * speed).clamp(0.1, 1.0) : speed;
+    await _tts.setSpeechRate(rate.toDouble());
+  }
+}
+
+/// Pieces of a few sentences each: short enough to stop and skip quickly.
+List<String> splitForSpeech(String text, {int maxLength = 400}) {
+  final clean = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (clean.isEmpty) return const [];
+  final sentences = RegExp(r'[^.!?。！？]+(?:[.!?。！？]+["”’)\]]*|$)\s*').allMatches(clean).map((m) => m[0]!.trim());
+  final pieces = <String>[];
+  final buf = StringBuffer();
+  for (final s in sentences.where((s) => s.isNotEmpty)) {
+    if (buf.isNotEmpty && buf.length + s.length + 1 > maxLength) {
+      pieces.add(buf.toString());
+      buf.clear();
+    }
+    if (s.length > maxLength * 2) {
+      // a "sentence" without full stops (tables, lists): cut at spaces
+      for (var i = 0; i < s.length; i += maxLength) {
+        pieces.add(s.substring(i, (i + maxLength).clamp(0, s.length)));
+      }
+      continue;
+    }
+    if (buf.isNotEmpty) buf.write(' ');
+    buf.write(s);
+  }
+  if (buf.isNotEmpty) pieces.add(buf.toString());
+  return pieces;
+}
+
+/// zh-CN for Chinese text, de-DE for German, otherwise en-US.
+String guessLanguage(String text) {
+  final sample = text.length > 3000 ? text.substring(0, 3000) : text;
+  final cjk = RegExp(r'[一-鿿]').allMatches(sample).length;
+  if (cjk > sample.length * 0.1) return 'zh-CN';
+  final lower = ' ${sample.toLowerCase()} ';
+  int count(List<String> words) => words.fold(0, (n, w) => n + ' $w '.allMatches(lower).length);
+  final de = count(['der', 'die', 'und', 'nicht', 'ist', 'das', 'mit', 'für']);
+  final en = count(['the', 'and', 'of', 'is', 'to', 'with', 'for', 'that']);
+  return de > en ? 'de-DE' : 'en-US';
+}
+
+/// The text of a PDF for reading aloud: hyphenated line breaks joined, the reference list left out.
+Future<String> articleText(String path) async {
+  final doc = await PdfDocument.openFile(path);
+  try {
+    final buf = StringBuffer();
+    for (final page in doc.pages) {
+      final t = await page.loadText();
+      if (t != null) buf.writeln(t.fullText);
+    }
+    return cleanArticleText(buf.toString());
+  } finally {
+    await doc.dispose();
+  }
+}
+
+String cleanArticleText(String raw) {
+  var t = raw
+      .replaceAll('\r', '\n')
+      .replaceAllMapped(RegExp(r'(\w)-\n(\w)'), (m) => '${m[1]}${m[2]}'); // "capa-\nbilities"
+  // the last "References" heading in the second half of the text starts the reference list
+  final heading = RegExp(r'^\s*(references|bibliography|literature cited|literatur|literaturverzeichnis|参考文献)\s*$',
+      caseSensitive: false, multiLine: true);
+  final cut = heading.allMatches(t).where((m) => m.start > t.length / 2).lastOrNull;
+  if (cut != null) t = t.substring(0, cut.start);
+  return t.replaceAll(RegExp(r'[ \t]*\n[ \t]*'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+/// A voice of the device's speech engine.
+class TtsVoice {
+  TtsVoice({required this.name, required this.locale, this.identifier, this.quality = '', this.needsNetwork = false});
+
+  factory TtsVoice.fromMap(Map<String, dynamic> m) => TtsVoice(
+        name: '${m['name'] ?? ''}',
+        locale: '${m['locale'] ?? ''}',
+        identifier: m['identifier'] as String?,
+        quality: '${m['quality'] ?? ''}',
+        needsNetwork: m['network_required'] == '1' ||
+            '${m['features'] ?? ''}'.contains('notInstalled'),
+      );
+
+  final String name;
+  final String locale;
+  final String? identifier;
+
+  /// Apple: default / enhanced / premium. Android: very low … very high. Windows: none.
+  final String quality;
+  final bool needsNetwork;
+
+  String get language => locale.split(RegExp('[-_]')).first.toLowerCase();
+  String get key => identifier ?? '$name|$locale';
+
+  /// Apple's joke voices and the old "Eloquence" voices (Eddy, Flo, Reed …) sound the most robotic.
+  static const _novelty = {
+    'Albert', 'Bad News', 'Bahh', 'Bells', 'Boing', 'Bubbles', 'Cellos', 'Wobble', 'Good News', 'Jester',
+    'Organ', 'Superstar', 'Trinoids', 'Whisper', 'Zarvox', 'Fred', 'Junior', 'Kathy', 'Ralph',
+  };
+  bool get isNovelty => _novelty.contains(name);
+  bool get isEloquence => (identifier ?? '').contains('eloquence');
+
+  int get score => switch (quality) {
+        'premium' || 'very high' => 4,
+        'enhanced' || 'high' => 3,
+        _ when isEloquence => 0,
+        _ => 1,
+      };
+
+  String get label {
+    final q = switch (score) {
+      4 => ' · natural',
+      3 => ' · good',
+      0 => ' · robotic',
+      _ => '',
+    };
+    // Siri voices are listed with generic names like "Stimme 2"; their identifier names them.
+    final id = identifier ?? '';
+    if (id.contains('.siri.')) return '${id.split('.').last} (Siri, $locale)$q';
+    final short = name.replaceAll(RegExp(r'\s*\(.*\)$'), '');
+    return '$short ($locale)$q';
+  }
+
+  Map<String, String> toMap() => {'name': name, 'locale': locale, 'identifier': ?identifier};
+}

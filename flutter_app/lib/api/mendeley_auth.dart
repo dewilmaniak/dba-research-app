@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
@@ -99,6 +101,8 @@ class MendeleyAuth {
         tok = await _tokenRequest(
             {'grant_type': 'refresh_token', 'refresh_token': tok.refreshToken!, 'redirect_uri': redirectUri},
             keepRefresh: tok.refreshToken);
+      } on Offline {
+        rethrow; // no network: keep the login, the offline copy stays usable
       } on MendeleyException {
         await signOut();
         throw const NotSignedIn('Your Mendeley login expired. Please sign in again.');
@@ -124,12 +128,24 @@ class MendeleyAuth {
     final id = await secrets.read(Secrets.mendeleyClientId);
     final secret = await secrets.read(Secrets.mendeleyClientSecret);
     if (id == null || secret == null) throw const NotConfigured();
-    final r = await _http.post(Uri.parse('$mendeleyApi/oauth/token'),
-        headers: {
-          'Authorization': 'Basic ${base64.encode(utf8.encode('$id:$secret'))}',
-          'User-Agent': userAgent,
-        },
-        body: body);
+    final http.Response r;
+    try {
+      r = await _http
+          .post(Uri.parse('$mendeleyApi/oauth/token'),
+              headers: {
+                'Authorization': 'Basic ${base64.encode(utf8.encode('$id:$secret'))}',
+                'User-Agent': userAgent,
+              },
+              body: body)
+          .timeout(const Duration(seconds: 30));
+    } on SocketException {
+      throw const Offline();
+    } on TimeoutException {
+      throw const Offline();
+    } on http.ClientException {
+      throw const Offline();
+    }
+    if (r.statusCode >= 500) throw const Offline('Mendeley is not answering right now. Try again later.');
     if (r.statusCode != 200) {
       throw MendeleyException('Mendeley sign-in failed (${r.statusCode}). Check the app ID and secret in Settings.');
     }
