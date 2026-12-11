@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import history, mendeley, pdfs, scopus
+from . import mendeley_library as mlib
 from .config import EDITABLE, ROOT, reload_settings, save_env, settings
 from .db import DB
 from .rankings import AJG_ORDER, LEVEL_LABEL, LEVEL_MEANING, VHB_ORDER, Rankings, meets, quality_level
@@ -28,6 +29,8 @@ log = logging.getLogger("dba")
 db = DB(settings.db_path)
 rankings = Rankings(settings.data_dir / "rankings")
 history.ensure_table(db)
+mlib.ensure_tables(db)
+MENDELEY_CACHE = settings.data_dir / "mendeley-files"
 HISTORY_CSV = settings.data_dir / "search_history.csv"
 STATIC = Path(__file__).parent / "static"
 
@@ -152,6 +155,7 @@ def update_config(body: ConfigUpdate) -> dict:
     reload_settings()
     if (settings.mendeley_client_id, settings.mendeley_client_secret) != before:
         mendeley.disconnect(db)  # old login belongs to the old Mendeley app
+        mlib.clear(db)
     return {"changed": sorted(updates), "status": status()}
 
 
@@ -438,6 +442,59 @@ def save_notes(eid: str, body: NotesBody) -> dict:
     return _enrich(db.get(eid))
 
 
+# --- Mendeley library (read-only) ---------------------------------------------
+
+def _mendeley_call(fn):
+    """Run a Mendeley request and turn its failures into messages for the app."""
+    try:
+        return fn()
+    except mendeley.NotConnected as exc:
+        raise HTTPException(401, str(exc)) from exc
+    except mendeley.MendeleyError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "Could not reach Mendeley (are you online?).") from exc
+
+
+@app.post("/api/mendeley/sync")
+def mendeley_sync() -> dict:
+    return _mendeley_call(lambda: mlib.sync(db, mlib.LibraryClient(db)))
+
+
+@app.get("/api/mendeley/library")
+def mendeley_library(folder: str | None = None) -> dict:
+    in_dba = {a["mendeley_id"]: a["eid"] for a in db.list() if a.get("mendeley_id")}
+    papers = []
+    for p in mlib.list_documents(db, folder):
+        doc = p.pop("doc")
+        ids = doc.get("identifiers") or {}
+        p.update(rankings.rate({"issn": ids.get("issn"), "eissn": ids.get("eissn"), "journal": doc.get("source")}))
+        p["quality"] = quality_level(p["ajg"], p["vhb"])
+        p.update(abstract=doc.get("abstract"), doi=ids.get("doi"), tags=doc.get("tags") or [],
+                 type=doc.get("type"), in_dba=in_dba.get(p["id"]))
+        for f in p["files"]:
+            f["cached"] = mlib.cache_path(MENDELEY_CACHE, f).exists()
+        papers.append(p)
+    return {"synced_at": db.kv_get(mlib.LAST_SYNC_KEY), "folders": mlib.folder_tree(db), "papers": papers}
+
+
+def _mendeley_pdf(file_id: str) -> Path:
+    if not mlib.get_file(db, file_id):
+        raise HTTPException(404, "This PDF is not in the Mendeley library (sync again?).")
+    return _mendeley_call(lambda: mlib.ensure_pdf(db, mlib.LibraryClient(db), MENDELEY_CACHE, file_id))
+
+
+@app.get("/api/mendeley/files/{file_id}/pdf")
+def mendeley_pdf(file_id: str) -> FileResponse:
+    return FileResponse(_mendeley_pdf(file_id), media_type="application/pdf")
+
+
+@app.post("/api/mendeley/files/{file_id}/open")
+def mendeley_open_pdf(file_id: str, reveal: bool = False) -> dict:
+    _open_on_mac(str(_mendeley_pdf(file_id)), reveal=reveal)
+    return {"ok": True}
+
+
 # --- rankings ---------------------------------------------------------------
 
 @app.post("/api/rankings/upload")
@@ -480,6 +537,7 @@ def mendeley_callback(code: str = "", state: str = "", error: str = "") -> Redir
 @app.post("/auth/mendeley/logout")
 def mendeley_logout() -> dict:
     mendeley.disconnect(db)
+    mlib.clear(db)  # the local copy belongs to the account that signed out
     return {"ok": True}
 
 

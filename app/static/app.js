@@ -46,6 +46,7 @@ document.querySelectorAll(".tab").forEach((t) =>
     if (t.dataset.tab === "library") loadLibrary();
     if (t.dataset.tab === "settings") renderSettings();
     if (t.dataset.tab === "history") loadHistory();
+    if (t.dataset.tab === "mendeley") openMendeley();
   })
 );
 
@@ -457,6 +458,143 @@ setInterval(async () => {
   if (LIB.filter((a) => a.pdf_exists).length > before) banner("New PDF picked up from Downloads.");
   if (!$("#tab-library").classList.contains("hidden")) renderLibrary();
 }, 5000);
+
+// ---------- Mendeley library (read-only) ----------
+let MDL = { folders: [], papers: [], synced_at: null };
+let MDL_FOLDER = localStorage.getItem("mdlFolder") || "";
+let mdlSyncedThisSession = false;
+
+async function openMendeley() {
+  const signedIn = STATUS.mendeley_connected;
+  $("#mdl-signin").classList.toggle("hidden", signedIn);
+  $("#mdl-main").classList.toggle("hidden", !signedIn);
+  if (!signedIn) return;
+  await loadMendeley();
+  // first visit in this session: fetch fresh data from Mendeley in the background
+  if (!mdlSyncedThisSession) syncMendeley(true);
+}
+
+async function loadMendeley() {
+  try {
+    MDL = await api(`/api/mendeley/library${MDL_FOLDER ? `?folder=${encodeURIComponent(MDL_FOLDER)}` : ""}`);
+  } catch (err) { return handleErr(err); }
+  if (MDL_FOLDER && !findFolder(MDL.folders, MDL_FOLDER)) { MDL_FOLDER = ""; localStorage.removeItem("mdlFolder"); return loadMendeley(); }
+  renderMendeley();
+}
+
+async function syncMendeley(quiet = false) {
+  const b = $("#mdl-sync");
+  b.disabled = true;
+  b.textContent = "Syncing…";
+  try {
+    const r = await api("/api/mendeley/sync", { method: "POST" });
+    mdlSyncedThisSession = true;
+    if (!quiet) banner(`Mendeley synced: ${r.documents} papers, ${r.folders} folders, ${r.files} PDFs.`);
+    await loadMendeley();
+  } catch (err) {
+    if (err.status === 401) { await loadStatus(); openMendeley(); }
+    handleErr(err);
+  } finally {
+    b.disabled = false;
+    b.textContent = "Sync now";
+  }
+}
+
+function findFolder(list, id) {
+  for (const f of list) {
+    if (f.id === id) return f;
+    const sub = findFolder(f.children, id);
+    if (sub) return sub;
+  }
+  return null;
+}
+
+function folderList(list) {
+  return "<ul>" + list.map((f) => `<li>
+      <div class="mdl-folder${f.id === MDL_FOLDER ? " active" : ""}" data-folder="${esc(f.id)}"><span>${esc(f.name)}</span><span class="n">${f.count}</span></div>
+      ${f.children.length ? folderList(f.children) : ""}</li>`).join("") + "</ul>";
+}
+
+function mdlVisible() {
+  const q = $("#mdl-filter").value.toLowerCase().trim();
+  const list = MDL.papers.filter((p) => !q ||
+    `${p.title} ${p.authors} ${p.source} ${p.year} ${(p.tags || []).join(" ")}`.toLowerCase().includes(q));
+  const by = $("#mdl-sort").value;
+  const cmp = {
+    added: (a, b) => String(b.created).localeCompare(String(a.created)),
+    year: (a, b) => (b.year ?? 0) - (a.year ?? 0),
+    title: (a, b) => String(a.title).localeCompare(String(b.title), undefined, { sensitivity: "base" }),
+    quality: (a, b) => (b.quality - a.quality) || (b.year ?? 0) - (a.year ?? 0),
+  }[by];
+  return list.sort(cmp);
+}
+
+function renderMendeley() {
+  $("#mdl-folders").innerHTML =
+    `<div class="mdl-folder${MDL_FOLDER ? "" : " active"}" data-folder=""><span>All papers</span><span class="n">${MDL_FOLDER ? "" : MDL.papers.length}</span></div>` +
+    (MDL.folders.length ? folderList(MDL.folders) : '<p class="muted" style="padding:4px 8px;margin:0">No folders</p>');
+  $("#mdl-folders").querySelectorAll("[data-folder]").forEach((el) => el.addEventListener("click", () => {
+    MDL_FOLDER = el.dataset.folder;
+    MDL_FOLDER ? localStorage.setItem("mdlFolder", MDL_FOLDER) : localStorage.removeItem("mdlFolder");
+    loadMendeley();
+  }));
+  if (!MDL_FOLDER) $("#mdl-count").textContent = MDL.papers.length || "";  // whole library size
+
+  const shown = mdlVisible();
+  const when = MDL.synced_at ? new Date(MDL.synced_at * 1000).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
+  $("#mdl-info").textContent = when
+    ? `${shown.length} of ${MDL.papers.length} papers · last synced ${when}`
+    : "Not synced yet. Click “Sync now” to load your Mendeley library.";
+
+  const box = $("#mdl-papers");
+  box.innerHTML = shown.map((p, i) => {
+    const pdfs = p.files.map((f, j) => `
+        <button class="primary" data-open="${esc(f.id)}">${p.files.length > 1 ? `Open PDF ${j + 1}` : "Open PDF"}</button>
+        <button data-reveal="${esc(f.id)}">Show in Finder</button>`).join("");
+    return `
+    <article class="paper${p.read ? " read" : ""}" data-i="${i}">
+      <div class="head">
+        <div>
+          <h3>${p.starred ? '<span class="star" title="Favourite">★</span> ' : ""}${esc(p.title || "Untitled")}</h3>
+          <p class="meta">${esc(p.authors)}${p.year ? ` · ${p.year}` : ""}${p.source ? ` · <i>${esc(p.source)}</i>` : ""}</p>
+        </div>
+        <div class="badges">
+          ${p.ajg ? `<span class="pill">AJG ${esc(p.ajg)}</span>` : ""}
+          ${p.vhb ? `<span class="pill">VHB ${esc(p.vhb)}</span>` : ""}
+          ${p.files.length ? `<span class="pill ${p.files.some((f) => f.cached) ? "ok" : "grey"}" title="${p.files.some((f) => f.cached) ? "PDF is on this Mac" : "PDF in Mendeley, downloaded when you open it"}">PDF</span>` : '<span class="pill grey">no PDF</span>'}
+          ${p.in_dba ? '<span class="pill ok" title="Saved from this app\'s search">DBA</span>' : ""}
+        </div>
+      </div>
+      <div class="more hidden">
+        ${p.abstract ? `<p class="abstract">${esc(p.abstract)}</p>` : '<p class="muted">No abstract in Mendeley.</p>'}
+        <p class="meta">${p.doi ? `<a href="https://doi.org/${esc(p.doi)}" target="_blank">DOI ${esc(p.doi)}</a>` : ""}
+          ${(p.tags || []).map((t) => `<span class="pill grey">${esc(t)}</span>`).join(" ")}</p>
+        <div class="actions">${pdfs}</div>
+      </div>
+    </article>`;
+  }).join("") || (MDL.synced_at ? '<p class="muted">No papers here.</p>' : "");
+
+  box.querySelectorAll(".paper .head").forEach((h) => h.addEventListener("click", (e) => {
+    if (e.target.closest("a")) return;
+    $(".more", h.parentElement).classList.toggle("hidden");
+  }));
+  box.querySelectorAll("[data-open],[data-reveal]").forEach((b) => b.addEventListener("click", async () => {
+    const id = b.dataset.open || b.dataset.reveal;
+    const label = b.textContent;
+    b.disabled = true;
+    b.textContent = "Downloading…";
+    try {
+      await api(`/api/mendeley/files/${encodeURIComponent(id)}/open${b.dataset.reveal ? "?reveal=true" : ""}`, { method: "POST" });
+      const f = MDL.papers.flatMap((p) => p.files).find((x) => x.id === id);
+      if (f && !f.cached) { f.cached = true; renderMendeley(); }
+    } catch (err) { handleErr(err); } finally { b.disabled = false; b.textContent = label; }
+  }));
+}
+
+$("#mdl-filter").addEventListener("input", renderMendeley);
+$("#mdl-sort").value = localStorage.getItem("mdlSort") || "added";
+$("#mdl-sort").addEventListener("change", () => { localStorage.setItem("mdlSort", $("#mdl-sort").value); renderMendeley(); });
+$("#mdl-sync").addEventListener("click", () => syncMendeley(false));
 
 // ---------- boot ----------
 (async () => {

@@ -39,6 +39,10 @@ The ranking lists are not included, because they are published by their owners u
 
 Upload both under **Settings → Journal rankings**. Title, ISSN and rating columns are detected automatically.
 
+## Mendeley tab
+
+Shows your own Mendeley library inside the app: folders (with paper counts that include subfolders), papers with abstract, tags and DOI, and the AJG / VHB rating of each journal from your ranking lists. Unread papers have a bold title, favourites a star; papers saved from this app's search carry a *DBA* badge. The library is fetched again the first time you open the tab and whenever you click **Sync now**. PDFs are downloaded the first time you open them and kept in `data/mendeley-files/`. Read-only for now: nothing is changed in Mendeley from this tab. Signing out of Mendeley clears the local copy.
+
 ## Library link
 
 By default *Library* links point to Warwick Library Search. Users at other universities can change **Settings → Library link** to their own library's search URL, with `{doi}` (or `{doi_url}`) where the article's DOI goes, for example an OpenAthens redirector:
