@@ -4,7 +4,7 @@
 <dict>
   <key>CFBundleName</key><string>DBA Research</string>
   <key>CFBundleDisplayName</key><string>DBA Research</string>
-  <key>CFBundleIdentifier</key><string>local.dba-research-app</string>
+  <key>CFBundleIdentifier</key><string>io.github.dewilmaniak.dba-research</string>
   <key>CFBundleVersion</key><string>1.0</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>

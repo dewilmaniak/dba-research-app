@@ -1,4 +1,4 @@
-DBA Research – Scopus search, Warwick Library, Mendeley and GoodNotes in one Mac app
+DBA Research – Scopus search, journal rankings, library PDFs, Mendeley and GoodNotes in one Mac app
 
 INSTALL
 1. Drag "DBA Research" onto the Applications folder.

@@ -69,7 +69,7 @@ jobs:
           fi
           pyinstaller --noconfirm --windowed --name "DBA Research" \
             --icon assets/icon.icns \
-            --osx-bundle-identifier local.dba-research-app \
+            --osx-bundle-identifier io.github.dewilmaniak.dba-research \
             --add-data "app/static:app/static" \
             --add-data "assets/icon.png:assets" \
             --collect-submodules uvicorn \
@@ -129,17 +129,33 @@ jobs:
           xcrun stapler validate DBA-Research.dmg
           spctl --assess --type open --context context:primary-signature --verbose DBA-Research.dmg
           rm -f "$RUNNER_TEMP/key.p8"
+          echo "NOTARIZED=true" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
           name: DBA-Research-mac
           path: DBA-Research.dmg
           retention-days: 30
-      - name: Attach to release
+      - name: Attach to release (version tags)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: DBA-Research.dmg
+
+      # Every signed and notarized build of main becomes a public download on the Releases page.
+      - name: Publish release (signed builds of main)
+        if: github.ref == 'refs/heads/main' && env.NOTARIZED == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: DBA Research 1.0.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          files: DBA-Research.dmg
+          body: |
+            Download **DBA-Research.dmg** below, open it and drag *DBA Research* into Applications.
+            Signed with an Apple Developer ID and notarized by Apple. Apple Silicon Macs (M1 or newer).
+            The user guide (PDF) is inside the .dmg. You need your own free Scopus API key.
 
       - name: Clean up keychain
         if: always() && env.HAS_CERT == 'true'

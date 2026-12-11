@@ -1,76 +1,77 @@
-# DBA Research App
+# DBA Research
 
-A small local web app for finding top-journal articles and keeping them organised:
+A free Mac app for literature searches in business and management research: search **Scopus**, keep only articles from top-ranked journals (**ABS/AJG**, **VHB**), get the PDFs through your **university library**, and file them in **Mendeley** and **GoodNotes**. Every search is logged, so you can document your search strategy.
 
-1. **Search Scopus** (Scopus Search API) and filter by journal ranking (ABS/AJG, VHB-JOURQUAL), citations, CiteScore and year.
-2. **Get the full text**: a free open-access copy is downloaded automatically (Unpaywall). Otherwise the app opens the article in **Warwick Library**; you sign in, download the PDF, and the app picks it up from your Downloads folder.
-3. **Store locally**: PDFs are renamed `Author_Year_Title.pdf` and moved into your library folder.
-4. **Save to Mendeley**: metadata (enriched from the Mendeley catalogue, incl. abstract) plus the PDF, filed into a Mendeley folder.
-5. **GoodNotes (optional)**: copies the PDF into an iCloud Drive folder you import into GoodNotes for handwritten notes.
+![Search results filtered to journal quality 3+](docs/guide/img/06-search-results.png)
 
-Everything runs on your Mac in its own window (**DBA Research.app**, Dock icon, no browser tab). Links to Warwick Library and publishers open in your normal browser, where your logins live; PDFs open in Preview. API keys live only in `.env`, which is never committed.
+## Download
 
-## Sharing the app
+**[⬇ Download the latest version (DBA-Research.dmg)](../../releases/latest)** · Apple Silicon Macs (M1 or newer)
 
-Every push builds a standalone **DBA-Research.dmg** on GitHub Actions (Apple Silicon, Python included, no setup needed). It contains the app, a short READ ME and the illustrated user guide ([docs/guide](docs/guide/), PDF built from `guide.html`). Download it from the workflow run's artifacts, or push a tag `v1.0` to attach it to a GitHub release. Your own keys are never included: each user enters theirs in Settings, and the packaged app stores them in `~/Library/Application Support/DBA Research`.
+Open the .dmg, drag **DBA Research** into Applications, open it. The app is signed and notarized by Apple. The **[user guide (PDF)](docs/guide/DBA%20Research%20-%20User%20Guide.pdf)** walks you through setup step by step, with screenshots.
 
-## Search history
+You need your own free **Scopus API key** ([dev.elsevier.com](https://dev.elsevier.com/apikey/manage)) and access to Scopus through your university. Mendeley is optional.
 
-Every search is logged (History tab, plus `data/search_history.csv`). *Export as PDF* writes a formatted search log, optionally with the saved articles, to `DBA Library/Search logs/`.
+## Features
 
-## Why downloads are one click per article
+- **Scopus search** with year, citation and subject filters. Results are sorted by citations, with links to the citing articles (*Cited by*), the Scopus record, the DOI and Google Scholar.
+- **Journal quality filter**: one click on *Any · 1+ · 2+ · 3+ · 4+ · 4\** shows only journals with at least that AJG or VHB rating. Changes apply instantly. CiteScore, SJR and SNIP are shown per journal.
+- **PDFs**: open-access copies are downloaded automatically (Unpaywall). Otherwise the article opens in your library's search; you sign in and download it, and the app picks the PDF up from your Downloads folder, renames it `Author_Year_Title.pdf` and files it.
+- **Mendeley**: articles (with abstract and PDF) go into a *DBA Research* folder in your Mendeley library.
+- **GoodNotes**: PDFs are copied into an iCloud Drive folder for import into GoodNotes.
+- **Search history**: every search with its query, filters and result counts; re-run with one click; export as a formatted PDF search log (for the methodology chapter).
+- **Private**: runs entirely on your Mac. Keys and data stay in `~/Library/Application Support/DBA Research`.
 
-Warwick's e-resource conditions forbid systematic downloading (for example scripting the download of many articles). Breaches can get the whole university blocked from a publisher. The app therefore never logs in or downloads through the library on its own: you open each article and click download yourself, and the app does the filing.
+| Library | Search history |
+|---|---|
+| ![Library](docs/guide/img/07-library.png) | ![History](docs/guide/img/09-history.png) |
 
-## Setup (macOS)
+## Fair use of library resources
 
-1. Install Python 3.11+ (`brew install python` or from python.org).
-2. Clone this repo and double-click **`DBA Research.app`** in the repo folder. On first start it sets up Python (about a minute), creates `.env` from `.env.example` and opens it. Tip: drag the app into the Dock (keep the repo in `~/Documents/dba-research-app`, or leave the .app inside the repo folder).
-   - If macOS says the app can't be opened: right-click it → *Open* → *Open* (only needed once).
-   - `start.command` starts the same app in the browser instead (handy for debugging). Logs: `data/app.log`.
-3. Fill in `.env`:
-   - `SCOPUS_API_KEY`: your Elsevier key from https://dev.elsevier.com/apikey/manage
-   - `MENDELEY_CLIENT_ID` / `MENDELEY_CLIENT_SECRET`: register an app at https://dev.mendeley.com/myapps.html
-     - Redirect URL: `http://localhost:8765/auth/mendeley/callback`
-     - Flow: *Authorization code*
-   - `UNPAYWALL_EMAIL`: your e-mail address (Unpaywall only asks for it as a contact; no account needed)
-   - Folders: `LIBRARY_DIR`, `DOWNLOADS_DIR`, `GOODNOTES_DIR` (defaults are fine)
-4. Open the app again. Click **Sign in to Mendeley** (top right) once.
-5. Under **Settings → Journal rankings**, upload:
-   - the **ABS Academic Journal Guide** as CSV (download from charteredabs.org with your login; open the Excel file and *Save As → CSV*)
-   - the **VHB-JOURQUAL** list as CSV (file name must contain `vhb`)
+University licences forbid systematic or automated downloading of articles. The app therefore never downloads through the library by itself: you open each article and click download, and the app only does the filing. Please keep it that way.
 
-   The app detects title, ISSN and rating columns automatically. If several AJG editions are in the file, the right-most rating column is used.
+## Journal rankings
 
-## Changing keys and folders later
+The ranking lists are not included, because they are published by their owners under their own terms:
 
-Open **Settings → API keys and folders**. Changes are written to `.env` and take effect at once (no restart). Secret fields show only their last 4 characters; leave them empty to keep the value, or click *Clear*. *Test Scopus key* checks the key. Changing the Mendeley client ID or secret signs you out of Mendeley, so sign in again afterwards.
+- **ABS Academic Journal Guide (AJG)**: [charteredabs.org](https://charteredabs.org) (registration needed). Save the list as CSV.
+- **VHB Rating**: [vhbonline.org](https://www.vhbonline.org/en/services/vhb-rating-2024). Save the list as CSV (the file name must contain `vhb`).
 
-## Daily use
-
-- **Search** tab: enter keywords (or tick *Advanced Scopus query* to use full Scopus syntax like `TITLE-ABS-KEY("absorptive capacity") AND AUTH(zahra)`), set *Min AJG* to e.g. `3 or better`, and **Save** the articles you want.
-- **Library** tab: click **Get PDF**.
-  - Open access: downloaded, renamed and sent to Mendeley straight away.
-  - Otherwise: Warwick Library Search opens with the DOI. Sign in with your Warwick account, open the full text, download the PDF. Within a few seconds the app finds it in Downloads, moves it into your library and uploads it to Mendeley.
-  - Already have the file? Use **Attach PDF file…**.
-- **Send to GoodNotes**: copies the PDF into `GOODNOTES_DIR`. In GoodNotes: *+ → Import → Files → iCloud Drive → GoodNotes Inbox*. GoodNotes has no public API, so this last import is manual. Set `GOODNOTES_AUTO=true` to copy every new PDF automatically.
+Upload both under **Settings → Journal rankings**. Title, ISSN and rating columns are detected automatically.
 
 ## Library link
 
-`LIBRARY_LINK_TEMPLATE` decides where "Warwick Library" points. The default searches Warwick Library Search (Summon) for the DOI, which shows Warwick's full-text links. If the library gives you an OpenAthens redirector link, use it instead with `{doi_url}`, for example
-`https://go.openathens.net/redirector/warwick.ac.uk?url={doi_url}`. The [LibKey Nomad](https://thirdiron.com/downloadnomad/) browser extension, which the library recommends, also adds one-click PDF links on publisher pages.
+By default *Library* links point to Warwick Library Search. Users at other universities can change **Settings → Library link** to their own library's search URL, with `{doi}` (or `{doi_url}`) where the article's DOI goes, for example an OpenAthens redirector:
+`https://go.openathens.net/redirector/<your-university-domain>?url={doi_url}`
 
 ## Limits
 
-- Your Scopus key returns the first author only and no abstracts. Abstracts and full author lists come from the Mendeley catalogue when you save to Mendeley. With an institutional token from the library (`SCOPUS_INSTTOKEN`) Scopus returns them too.
-- Scopus quota: 20,000 searches per week. Journal metrics are cached for 30 days.
+- Without an institutional token, the Scopus API returns only the first author and no abstracts. Abstracts and full author lists are added from the Mendeley catalogue when you save to Mendeley.
+- Scopus API quota: 20,000 requests per week per key. Journal metrics are cached for 30 days.
 
-## Development
+## Running from source
 
 ```bash
+git clone https://github.com/dewilmaniak/dba-research-app.git
+cd dba-research-app
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest -q
-.venv/bin/python -m app.main
+.venv/bin/python -m pytest -q          # tests
+.venv/bin/python -m app.desktop        # app window (macOS)
+.venv/bin/python -m app.main           # or in the browser at http://localhost:8765
 ```
 
-Code layout: `app/scopus.py` (search + journal metrics), `app/rankings.py` (AJG/VHB CSV import), `app/pdfs.py` (naming, Downloads matching, Unpaywall, GoodNotes copy), `app/mendeley.py` (OAuth + documents + files), `app/main.py` (FastAPI routes), `app/static/` (UI).
+From source, keys are read from `.env` in the project folder (see `.env.example`) and can be changed in the app's Settings. `DBA Research.app` in the repo folder is a small launcher for running from source; `start.command` starts the browser version.
+
+Code layout: `app/scopus.py` (search, journal metrics), `app/rankings.py` (AJG/VHB import, quality scale), `app/pdfs.py` (naming, Downloads matching, Unpaywall, GoodNotes), `app/mendeley.py` (OAuth, documents, files), `app/history.py` (search log, PDF export), `app/main.py` (API), `app/desktop.py` (native window), `app/static/` (UI).
+
+## Releases
+
+GitHub Actions ([build-mac.yml](.github/workflows/build-mac.yml)) runs the tests, builds the app with PyInstaller, signs it with a Developer ID, has Apple notarize it, and publishes every signed build of `main` as a release. Signing setup: [docs/SIGNING.md](docs/SIGNING.md). The user guide is built from [docs/guide/guide.html](docs/guide/guide.html).
+
+## Disclaimer
+
+Independent project, not affiliated with or endorsed by Elsevier, Scopus, Mendeley, GoodNotes, Chartered ABS, VHB or the University of Warwick. Use of the Scopus API is subject to Elsevier's API terms.
+
+## License
+
+[MIT](LICENSE)
