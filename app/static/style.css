@@ -59,3 +59,6 @@ button, a, .tab { cursor: pointer; }
 .help { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-top: 8px; }
 .help summary { font-weight: 600; cursor: pointer; }
 .help li { margin: 6px 0; }
+.pill:empty { display: none; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td { background: var(--accent-2); }

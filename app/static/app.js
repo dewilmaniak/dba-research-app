@@ -45,6 +45,7 @@ document.querySelectorAll(".tab").forEach((t) =>
     document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("hidden", p.id !== "tab-" + t.dataset.tab));
     if (t.dataset.tab === "library") loadLibrary();
     if (t.dataset.tab === "settings") renderSettings();
+    if (t.dataset.tab === "history") loadHistory();
   })
 );
 
@@ -76,11 +77,11 @@ function renderSettings() {
   const yes = (b, ok = "OK", no = "missing") => `<span class="pill ${b ? "ok" : "err"}">${b ? ok : no}</span>`;
   $("#settings-status").innerHTML = `
     <div class="kv">
-      <div>Scopus API key</div><div>${yes(s.scopus, "set", "missing: SCOPUS_API_KEY")}</div>
+      <div>Scopus API key</div><div>${yes(s.scopus, "set", "missing")}</div>
       <div>Scopus Insttoken</div><div>${s.scopus_insttoken ? yes(true, "set") : '<span class="pill grey">not set (abstracts unavailable)</span>'}</div>
-      <div>Mendeley app</div><div>${yes(s.mendeley_configured, "configured", "missing: MENDELEY_CLIENT_ID / SECRET")} <span class="muted">Redirect URL: <code>${esc(s.mendeley_redirect_uri)}</code></span></div>
+      <div>Mendeley app</div><div>${yes(s.mendeley_configured, "configured", "not set up")} <span class="muted">Redirect URL: <code>${esc(s.mendeley_redirect_uri)}</code></span></div>
       <div>Mendeley login</div><div>${s.mendeley_connected ? yes(true, "connected") + ' <button id="mdl-out">Disconnect</button>' : s.mendeley_configured ? '<a href="/auth/mendeley">Sign in to Mendeley</a>' : "–"} <span class="muted">Folder: ${esc(s.mendeley_folder)}</span></div>
-      <div>Unpaywall (open access)</div><div>${s.unpaywall ? yes(true, "on") : '<span class="pill grey">off: set UNPAYWALL_EMAIL</span>'}</div>
+      <div>Unpaywall (open access)</div><div>${s.unpaywall ? yes(true, "on") : '<span class="pill grey">off (add an e-mail below)</span>'}</div>
       <div>PDF library folder</div><div><code>${esc(s.library_dir)}</code></div>
       <div>Watched downloads</div><div><code>${esc(s.downloads_dir)}</code></div>
       <div>GoodNotes folder</div><div><code>${esc(s.goodnotes_dir)}</code> ${s.goodnotes_auto ? '<span class="pill ok">auto</span>' : '<span class="pill grey">manual</span>'}</div>
@@ -237,6 +238,55 @@ function renderResults() {
     })
   );
 }
+
+// ---------- history ----------
+let HIST = [];
+async function loadHistory() {
+  HIST = (await api("/api/history")).searches;
+  $("#history").classList.toggle("hidden", !HIST.length);
+  $("#hist-empty").classList.toggle("hidden", !!HIST.length);
+  const fmt = (ts) => new Date(ts * 1000).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  $("#history tbody").innerHTML = HIST.map((h, i) => `
+    <tr class="clickable" data-i="${i}" title="Run this search again">
+      <td style="white-space:nowrap">${fmt(h.ts)}</td>
+      <td><div class="t">${esc(h.keywords)}</div><div class="muted"><code>${esc(h.query)}</code></div></td>
+      <td>${esc(h.filters_text)}</td>
+      <td class="num">${h.total.toLocaleString()}</td>
+      <td class="num">${h.kept.toLocaleString()}</td>
+      <td><button data-del="${h.id}" title="Remove from history">✕</button></td>
+    </tr>`).join("");
+  $("#history tbody").querySelectorAll("tr").forEach((tr) => tr.addEventListener("click", async (e) => {
+    const del = e.target.closest("button[data-del]");
+    if (del) { await api(`/api/history/${del.dataset.del}`, { method: "DELETE" }); return loadHistory(); }
+    rerun(HIST[+tr.dataset.i]);
+  }));
+}
+
+function rerun(h) {
+  const f = h.filters || {};
+  $("#q").value = h.keywords;
+  $("#raw").checked = h.raw;
+  $("#yf").value = f.year_from || "";
+  $("#yt").value = f.year_to || "";
+  $("#min-ajg").value = f.min_ajg || "";
+  $("#min-vhb").value = f.min_vhb || "";
+  $("#min-cit").value = f.min_citations || 0;
+  $("#ranked-only").checked = !!f.ranked_only;
+  if (f.sort) $("#sort").value = f.sort;
+  const subj = (f.subject_areas || []).join(",");
+  if ([...$("#subj").options].some((o) => o.value === subj)) $("#subj").value = subj;
+  document.querySelector("[data-tab=search]").click();
+  $("#search-form").requestSubmit($("#search-form button[type=submit]"));
+}
+
+$("#hist-export").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  try {
+    const r = await api("/api/history/export", { method: "POST", body: { include_articles: $("#hist-articles").checked } });
+    banner(`PDF saved: <code>${esc(r.path)}</code>`);
+  } catch (err) { banner(esc(err.message), true); } finally { e.target.disabled = false; }
+});
+$("#hist-csv").addEventListener("click", () => api("/api/history/reveal-csv", { method: "POST" }).catch((err) => banner(esc(err.message), true)));
 
 // ---------- library ----------
 async function refreshCount() {

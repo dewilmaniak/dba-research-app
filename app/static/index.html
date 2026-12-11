@@ -12,6 +12,7 @@
   <nav>
     <button class="tab active" data-tab="search">Search</button>
     <button class="tab" data-tab="library">Library <span id="lib-count" class="pill"></span></button>
+    <button class="tab" data-tab="history">History</button>
     <button class="tab" data-tab="settings">Settings</button>
   </nav>
   <div id="connections"></div>
@@ -68,6 +69,21 @@
     <div id="library"></div>
   </section>
 
+  <!-- HISTORY -->
+  <section id="tab-history" class="panel hidden">
+    <div class="row">
+      <button id="hist-export" class="primary">Export as PDF</button>
+      <label><input type="checkbox" id="hist-articles" checked> include saved articles</label>
+      <button id="hist-csv">Show log file in Finder</button>
+    </div>
+    <p class="muted">Every Scopus search is recorded here with its filters and result counts, so you can document your literature search (e.g. for the methodology chapter). Click a search to run it again.</p>
+    <table id="history" class="hidden">
+      <thead><tr><th>Date</th><th>Search terms</th><th>Filters</th><th class="num">In Scopus</th><th class="num">After filters</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p id="hist-empty" class="muted hidden">No searches yet.</p>
+  </section>
+
   <!-- SETTINGS -->
   <section id="tab-settings" class="panel hidden">
     <details id="getting-started" class="help">
@@ -83,7 +99,7 @@
     <h2>Connections</h2>
     <div id="settings-status"></div>
     <h2>API keys and folders</h2>
-    <p class="muted">Changes are saved to your <code>.env</code> file and take effect immediately. Secret fields show only the last 4 characters; leave them empty to keep the current value.</p>
+    <p class="muted">Changes are saved on this Mac only and take effect immediately. Secret fields show only the last 4 characters; leave them empty to keep the current value.</p>
     <form id="config-form" class="config"></form>
     <div class="row">
       <button id="config-save" class="primary">Save settings</button>

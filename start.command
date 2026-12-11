@@ -7,7 +7,7 @@ if [ ! -d .venv ]; then
   .venv/bin/pip install -q --upgrade pip
 fi
 # skip pip when everything is installed (starts offline too); otherwise install quickly
-if ! .venv/bin/python -c "import fastapi, uvicorn, httpx, dotenv, multipart, pypdf" >/dev/null 2>&1 \
+if ! .venv/bin/python -c "import fastapi, uvicorn, httpx, dotenv, multipart, pypdf, reportlab" >/dev/null 2>&1 \
    || ! cmp -s requirements.txt .venv/.requirements.stamp; then
   .venv/bin/pip install -q --disable-pip-version-check --retries 1 --timeout 10 -r requirements.txt \
     && cp requirements.txt .venv/.requirements.stamp \

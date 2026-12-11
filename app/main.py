@@ -13,12 +13,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import mendeley, pdfs, scopus
+from . import history, mendeley, pdfs, scopus
 from .config import EDITABLE, ROOT, reload_settings, save_env, settings
 from .db import DB
 from .rankings import AJG_ORDER, VHB_ORDER, Rankings, meets
@@ -26,6 +27,8 @@ from .rankings import AJG_ORDER, VHB_ORDER, Rankings, meets
 log = logging.getLogger("dba")
 db = DB(settings.db_path)
 rankings = Rankings(settings.data_dir / "rankings")
+history.ensure_table(db)
+HISTORY_CSV = settings.data_dir / "search_history.csv"
 STATIC = Path(__file__).parent / "static"
 
 
@@ -42,6 +45,8 @@ def process_pdf(article: dict, pdf: Path) -> dict:
             result["mendeley"] = push_to_mendeley(article["eid"])
         except mendeley.MendeleyError as exc:
             result["mendeley_error"] = str(exc)
+        except httpx.HTTPError:
+            result["mendeley_error"] = "Could not reach Mendeley (are you online?). Use 'Sync to Mendeley' later."
     return result
 
 
@@ -211,7 +216,47 @@ def search(req: SearchRequest) -> dict:
             m = metrics.get(a["issn"] or a["eissn"]) or {}
             a["citescore"], a["sjr"], a["snip"] = m.get("citescore"), m.get("sjr"), m.get("snip")
 
+    try:
+        history.log_search(db, HISTORY_CSV, req.keywords, req.raw, query,
+                           req.model_dump(exclude={"keywords", "raw", "with_metrics", "max_results", "doc_types"}),
+                           res["total"], len(res["results"]), len(kept))
+    except OSError:
+        log.exception("could not write search history")
     return {"query": query, "total": res["total"], "fetched": len(res["results"]), "results": kept}
+
+
+# --- search history ---------------------------------------------------------
+
+@app.get("/api/history")
+def get_history() -> dict:
+    return {"searches": history.list_searches(db), "csv": str(HISTORY_CSV)}
+
+
+@app.delete("/api/history/{search_id}")
+def delete_history(search_id: int) -> dict:
+    history.delete_search(db, search_id)
+    return {"ok": True}
+
+
+class ExportRequest(BaseModel):
+    include_articles: bool = True
+
+
+@app.post("/api/history/export")
+def export_history(req: ExportRequest) -> dict:
+    out_dir = settings.library_dir / "Search logs"
+    path = out_dir / f"Search log {time.strftime('%Y-%m-%d %H%M')}.pdf"
+    history.export_pdf(history.list_searches(db), path, db.list() if req.include_articles else None)
+    _open_on_mac(str(path))
+    return {"path": str(path)}
+
+
+@app.post("/api/history/reveal-csv")
+def reveal_history_csv() -> dict:
+    if not HISTORY_CSV.exists():
+        raise HTTPException(404, "No searches logged yet.")
+    _open_on_mac(str(HISTORY_CSV), reveal=True)
+    return {"ok": True}
 
 
 # --- library ----------------------------------------------------------------
@@ -348,6 +393,8 @@ def to_mendeley(eid: str) -> dict:
         raise HTTPException(401, str(exc)) from exc
     except mendeley.MendeleyError as exc:
         raise HTTPException(502, str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "Could not reach Mendeley (are you online?).") from exc
     return {**res, "article": _enrich(db.get(eid))}
 
 

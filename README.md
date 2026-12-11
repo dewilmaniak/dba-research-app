@@ -10,6 +10,14 @@ A small local web app for finding top-journal articles and keeping them organise
 
 Everything runs on your Mac in its own window (**DBA Research.app**, Dock icon, no browser tab). Links to Warwick Library and publishers open in your normal browser, where your logins live; PDFs open in Preview. API keys live only in `.env`, which is never committed.
 
+## Sharing the app
+
+Every push builds a standalone **DBA-Research.dmg** on GitHub Actions (Apple Silicon, Python included, no setup needed). It contains the app, a short READ ME and the illustrated user guide ([docs/guide](docs/guide/), PDF built from `guide.html`). Download it from the workflow run's artifacts, or push a tag `v1.0` to attach it to a GitHub release. Your own keys are never included: each user enters theirs in Settings, and the packaged app stores them in `~/Library/Application Support/DBA Research`.
+
+## Search history
+
+Every search is logged (History tab, plus `data/search_history.csv`). *Export as PDF* writes a formatted search log, optionally with the saved articles, to `DBA Library/Search logs/`.
+
 ## Why downloads are one click per article
 
 Warwick's e-resource conditions forbid systematic downloading (for example scripting the download of many articles). Breaches can get the whole university blocked from a publisher. The app therefore never logs in or downloads through the library on its own: you open each article and click download yourself, and the app does the filing.

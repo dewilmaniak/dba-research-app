@@ -9,7 +9,7 @@ INSTALL
    - macOS 14 and older: right-click the app > Open > Open.
    You only need to do this once.
 
-SET UP (about 5 minutes)
+SET UP (about 5 minutes) - step by step with screenshots in "DBA Research - User Guide.pdf"
 The app opens on the Settings page. You need your OWN keys:
 - Scopus API key (required): https://dev.elsevier.com/apikey/manage
 - Mendeley (optional): register an app at https://dev.mendeley.com/myapps.html

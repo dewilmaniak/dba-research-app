@@ -141,3 +141,49 @@ def test_config_endpoints(tmp_path, monkeypatch):
     assert r["changed"] == ["MENDELEY_CLIENT_ID"] and main.db.kv_get("mendeley_token") is None
     r = c.post("/api/config", json={"clear": ["MENDELEY_CLIENT_SECRET"]}).json()
     assert config.settings.mendeley_client_secret == "" and r["status"]["mendeley_configured"] is False
+
+
+def test_mendeley_offline_does_not_break_pdf_upload(tmp_path, monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from pypdf import PdfWriter
+
+    from app import main
+
+    monkeypatch.setattr(main.settings, "library_dir", tmp_path / "lib")
+    main.db.add_article({"eid": "2-s2.0-off", "doi": "10.1/off", "title": "Offline", "authors": "A B.", "year": 2020})
+    main.db.kv_set("mendeley_token", {"access_token": "x", "expires_at": 9e12})
+
+    def boom(*a, **k):
+        raise httpx.ConnectError("offline")
+    monkeypatch.setattr(main, "push_to_mendeley", boom)
+    w = PdfWriter(); w.add_blank_page(10, 10)
+    import io
+    buf = io.BytesIO(); w.write(buf)
+    r = TestClient(main.app).post("/api/library/2-s2.0-off/upload", files={"file": ("x.pdf", buf.getvalue(), "application/pdf")})
+    assert r.status_code == 200 and "reach Mendeley" in r.json()["mendeley_error"]
+    main.db.kv_del("mendeley_token")
+
+
+def test_history_log_and_pdf(tmp_path):
+    from pypdf import PdfReader
+
+    from app import history
+    from app.db import DB
+
+    db = DB(tmp_path / "h.sqlite3")
+    history.ensure_table(db)
+    csv_path = tmp_path / "search_history.csv"
+    history.log_search(db, csv_path, "dynamic capabilities", False, "TITLE-ABS-KEY(dynamic capabilities)",
+                       {"year_from": 2018, "min_ajg": "3", "sort": "-citedby-count"}, 1777, 100, 7)
+    history.log_search(db, csv_path, "absorptive & capacity <x>", True, "TITLE(absorptive)", {}, 50, 50, 50)
+    rows = history.list_searches(db)
+    assert [r["keywords"] for r in rows] == ["absorptive & capacity <x>", "dynamic capabilities"]
+    assert rows[1]["filters_text"] == "Years 2018–…; AJG ≥ 3; sorted by most cited"
+    assert csv_path.read_text().count("\n") == 3
+    pdf = history.export_pdf(rows, tmp_path / "log.pdf",
+                             [{"title": "T", "authors": "A B.", "journal": "AMJ", "ajg": "4*", "year": 2020, "cited_by": 5, "doi": "10.1/x"}])
+    text = PdfReader(str(pdf)).pages[0].extract_text()
+    assert "Literature search log" in text and "dynamic capabilities" in text and "Saved articles" in text
+    history.delete_search(db, rows[0]["id"])
+    assert len(history.list_searches(db)) == 1

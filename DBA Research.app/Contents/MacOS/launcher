@@ -27,7 +27,7 @@ fi
 # install / update dependencies only when needed. If everything already imports, skip pip
 # entirely, so the app also starts offline or when pypi.org is unreachable.
 STAMP=".venv/.requirements.stamp"
-deps_ok() { .venv/bin/python -c "import fastapi, uvicorn, httpx, dotenv, multipart, pypdf, webview" >/dev/null 2>&1; }
+deps_ok() { .venv/bin/python -c "import fastapi, uvicorn, httpx, dotenv, multipart, pypdf, reportlab, webview" >/dev/null 2>&1; }
 if [ ! -f "$STAMP" ] || ! cmp -s requirements.txt "$STAMP"; then
   if ! deps_ok || [ -f "$STAMP" ]; then
     PIPOPTS="-q --disable-pip-version-check --retries 1 --timeout 10"

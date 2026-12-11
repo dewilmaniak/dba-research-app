@@ -51,6 +51,7 @@ jobs:
           cp -R "dist/DBA Research.app" dmg/
           ln -s /Applications dmg/Applications
           cp packaging/READ-ME-FIRST.txt "dmg/READ ME FIRST.txt"
+          cp "docs/guide/DBA Research - User Guide.pdf" dmg/
           hdiutil create -volname "DBA Research" -srcfolder dmg -ov -format UDZO DBA-Research.dmg
       - uses: actions/upload-artifact@v4
         with:
