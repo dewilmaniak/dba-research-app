@@ -69,3 +69,21 @@ tr.clickable:hover td { background: var(--accent-2); }
 .seg button:last-child { border-right: none; }
 .seg button.active { background: var(--accent); color: #fff; }
 .sortby { margin-left: auto; color: var(--muted); }
+/* Mendeley library */
+.mdl-layout { display: grid; grid-template-columns: 240px 1fr; gap: 16px; align-items: start; }
+.mdl-side { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px; position: sticky; top: 70px; max-height: calc(100vh - 90px); overflow: auto; }
+.mdl-side ul { list-style: none; margin: 0; padding: 0 0 0 14px; }
+.mdl-side > ul { padding-left: 0; }
+.mdl-folder { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.mdl-folder:hover { background: var(--bg); }
+.mdl-folder.active { background: var(--accent-2); color: var(--accent); font-weight: 600; }
+.mdl-folder .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+#mdl-filter { flex: 1; }
+.paper { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; }
+.paper .head { display: flex; justify-content: space-between; gap: 12px; cursor: pointer; }
+.paper h3 { font-size: 15px; margin: 0 0 3px; font-weight: 700; }
+.paper.read h3 { font-weight: 400; color: var(--muted); }
+.paper .meta { margin: 0; color: var(--muted); }
+.paper .more { margin-top: 8px; }
+.paper .abstract { line-height: 1.5; margin: 6px 0; white-space: pre-line; }
+.star { color: #c9a227; }

@@ -12,6 +12,7 @@
   <nav>
     <button class="tab active" data-tab="search">Search</button>
     <button class="tab" data-tab="library">Library <span id="lib-count" class="pill"></span></button>
+    <button class="tab" data-tab="mendeley">Mendeley <span id="mdl-count" class="pill"></span></button>
     <button class="tab" data-tab="history">History</button>
     <button class="tab" data-tab="settings">Settings</button>
   </nav>
@@ -82,6 +83,31 @@
     </div>
     <p class="muted">Workflow: <b>Get PDF</b> tries a free open-access copy first. If there is none, it opens Warwick Library: sign in, download the PDF, and the app picks it up from your Downloads folder, renames it and sends it to Mendeley.</p>
     <div id="library"></div>
+  </section>
+
+  <!-- MENDELEY LIBRARY -->
+  <section id="tab-mendeley" class="panel hidden">
+    <div id="mdl-signin" class="hidden card">
+      <p>Sign in to Mendeley to see your library here.</p>
+      <a href="/auth/mendeley"><button class="primary">Sign in to Mendeley</button></a>
+    </div>
+    <div id="mdl-main" class="mdl-layout">
+      <aside id="mdl-folders" class="mdl-side"></aside>
+      <div class="mdl-list">
+        <div class="row">
+          <input id="mdl-filter" placeholder="Filter by title, author, journal, tag…">
+          <select id="mdl-sort" title="Sort papers">
+            <option value="added">Recently added</option>
+            <option value="year">Newest publication</option>
+            <option value="title">Title A–Z</option>
+            <option value="quality">Journal rating (best first)</option>
+          </select>
+          <button id="mdl-sync" class="primary">Sync now</button>
+        </div>
+        <p id="mdl-info" class="muted"></p>
+        <div id="mdl-papers"></div>
+      </div>
+    </div>
   </section>
 
   <!-- HISTORY -->
