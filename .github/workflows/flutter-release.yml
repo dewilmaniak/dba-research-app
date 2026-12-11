@@ -127,7 +127,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then TAG="app-test-${GITHUB_RUN_NUMBER}"; FLAGS="--prerelease --target ${GITHUB_SHA}"; fi
+          # always the "latest" release, whatever the old Python app's v* tags say: the links
+          # .../releases/latest/download/DBA-Research-Mac.dmg and ...-Setup.exe lead here
+          FLAGS="--latest"
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then TAG="app-test-${GITHUB_RUN_NUMBER}"; FLAGS="--prerelease --latest=false --target ${GITHUB_SHA}"; fi
           cat > notes.md <<'NOTES'
           **Mac:** open `DBA-Research-Mac.dmg` and drag DBA Research into Applications. Signed and notarized by Apple.
 
