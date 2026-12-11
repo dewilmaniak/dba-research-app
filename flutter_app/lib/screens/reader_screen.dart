@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
 
-import '../app_state.dart';
 import '../data/library_db.dart';
 import '../services/article.dart';
 import '../services/speaker.dart';
@@ -9,9 +8,9 @@ import '../services/speaker.dart';
 /// Reads a PDF from the device, with "listen" in the top bar. While the paper is read aloud, the
 /// sentence being read is marked in the PDF and the page follows it.
 class ReaderScreen extends StatefulWidget {
-  const ReaderScreen({super.key, required this.app, required this.paper, required this.path});
+  const ReaderScreen({super.key, required this.speaker, required this.paper, required this.path});
 
-  final AppState app;
+  final Speaker speaker;
   final Paper paper;
   final String path;
 
@@ -21,13 +20,16 @@ class ReaderScreen extends StatefulWidget {
 
 class _ReaderScreenState extends State<ReaderScreen> {
   final _controller = PdfViewerController();
-  PdfDocument? _doc;
+  bool _viewerReady = false;
+  // The text is read from a copy of its own: the viewer loads pages bit by bit, and a page it has
+  // not loaded yet has no text.
+  late final Future<PdfDocument> _textDoc = PdfDocument.openFile(widget.path);
   final _pages = <int, PageWords>{};
   String? _shown; // the sentence the marks belong to
   var _marks = <int, List<PdfRect>>{}; // page number → lines of the sentence
   int _lastPage = 1;
 
-  Speaker get _speaker => widget.app.speaker;
+  Speaker get _speaker => widget.speaker;
 
   bool get _following =>
       _speaker.paperId == widget.paper.id && _speaker.what == ListenWhat.article && _speaker.state != ListenState.idle;
@@ -41,6 +43,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   @override
   void dispose() {
     _speaker.removeListener(_onSpeaker);
+    _textDoc.then((d) => d.dispose()).ignore();
     super.dispose();
   }
 
@@ -71,11 +74,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   /// Finds [text] in the PDF, marks it and brings it into view.
   Future<void> _mark(String? text) async {
-    final doc = _doc;
-    if (text == null || doc == null) {
+    if (text == null || !_viewerReady) {
       _show({});
       return;
     }
+    final doc = await _textDoc;
     final pages = doc.pages.length;
     // from the page of the last sentence onwards: usually it is there or on the next page
     for (var k = 0; k < pages; k++) {
@@ -141,8 +144,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
           controller: _controller,
           params: PdfViewerParams(
             pagePaintCallbacks: [_paint],
-            onViewerReady: (doc, _) {
-              _doc = doc;
+            onViewerReady: (_, _) {
+              _viewerReady = true;
               _shown = null;
               _onSpeaker(); // already reading this paper: mark where it is
             },

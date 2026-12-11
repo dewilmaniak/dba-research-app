@@ -159,6 +159,7 @@ class Speaker extends ChangeNotifier {
         try {
           if (!await _speakNeural(run)) return; // paused before playing, stopped or replaced
         } catch (e) {
+          if (run != _run || e is Cancelled) return; // a jump or stop dropped this sentence
           // the natural voice failed: go on with the device's voice
           neuralError = '$e'.replaceFirst('Exception: ', '');
           neural = null;
@@ -223,6 +224,7 @@ class Speaker extends ChangeNotifier {
   Future<void> seek(int to) async {
     if (pieces.isEmpty) return;
     index = to.clamp(0, pieces.length - 1);
+    _clearAhead(); // sentences made ahead of the old position: the voice goes straight to the new one
     await (await SharedPreferences.getInstance()).setInt(_key, index);
     if (state == ListenState.playing || (state == ListenState.paused && _audioStarted)) {
       final run = ++_run;
@@ -289,7 +291,34 @@ class Speaker extends ChangeNotifier {
     final done = _pieceDone = Completer<void>();
     final length = wavDuration(path);
     _audioStarted = true;
-    await _player!.play(DeviceFileSource(path));
+    // A fresh player for every sentence: a reused one sometimes never starts the next file after a
+    // jump. If one does not start within seconds, a second one tries.
+    for (var attempt = 0;; attempt++) {
+      final player = AudioPlayer();
+      final old = _player;
+      _player = player;
+      _completeSub?.cancel();
+      _completeSub = player.onPlayerComplete.listen((_) {
+        if (!done.isCompleted) done.complete();
+      });
+      old?.dispose().ignore();
+      try {
+        await player.play(DeviceFileSource(path)).timeout(const Duration(seconds: 4));
+        break;
+      } on TimeoutException {
+        if (done.isCompleted) {
+          _audioStarted = false; // stopped meanwhile
+          return;
+        }
+        if (attempt == 1) throw Exception('The audio player does not start.');
+        debugPrint('Audio player did not start a sentence; trying again.');
+      }
+    }
+    if (done.isCompleted) {
+      _audioStarted = false;
+      return;
+    }
+    if (state == ListenState.paused) await _player!.pause(); // paused while it was starting
     final played = Stopwatch()..start();
     while (!done.isCompleted) {
       await Future.any([done.future, Future<void>.delayed(const Duration(milliseconds: 250))]);
@@ -324,6 +353,7 @@ class Speaker extends ChangeNotifier {
   }
 
   void _clearAhead() {
+    _synth?.cancelQueued();
     for (final i in _ahead.keys.toList()) {
       _forget(i);
     }
@@ -338,13 +368,6 @@ class Speaker extends ChangeNotifier {
 
   void _ensureAudio() {
     _synth ??= NeuralSynth();
-    if (_player == null) {
-      _player = AudioPlayer();
-      _completeSub = _player!.onPlayerComplete.listen((_) {
-        final done = _pieceDone;
-        if (done != null && !done.isCompleted) done.complete();
-      });
-    }
   }
 
   /// Uses the natural voice for [language] when it has been downloaded.

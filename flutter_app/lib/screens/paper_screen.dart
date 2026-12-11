@@ -35,7 +35,7 @@ class _PaperScreenState extends State<PaperScreen> {
       final file = await app.library.ensurePdf(app.client, f);
       if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => ReaderScreen(app: app, paper: _paper, path: file.path),
+        builder: (_) => ReaderScreen(speaker: app.speaker, paper: _paper, path: file.path),
       ));
     } on MendeleyException catch (e) {
       _snack(e.message);

@@ -121,6 +121,11 @@ sherpa.OfflineTtsConfig ttsConfig(NeuralModel m, String folder) {
   );
 }
 
+/// A sentence no longer wanted, dropped before it was spoken.
+class Cancelled implements Exception {
+  const Cancelled();
+}
+
 class _Job {
   _Job(this.id, this.modelId, this.folder, this.text, this.speaker, this.speed, this.out);
   final int id;
@@ -147,6 +152,8 @@ class NeuralSynth {
         _send = await ready.first as SendPort;
         replies.listen((msg) {
           final (id, path, error) = msg as (int, String?, String?);
+          _busy = false;
+          _sendNext();
           final c = _pending.remove(id);
           if (c == null) return;
           error == null ? c.complete(path) : c.completeError(Exception(error));
@@ -155,12 +162,32 @@ class NeuralSynth {
 
   /// A WAV file of [text], spoken by [speaker] of [model] at [speed] (1.0 = normal).
   Future<String> speak(NeuralModel model, String folder, String text, {int speaker = 0, double speed = 1.0}) async {
-    await _start();
     final id = _next++;
     final c = _pending[id] = Completer<String>();
     final out = p.join(Directory.systemTemp.path, 'dba-voice-$id.wav');
-    _send!.send(_Job(id, model.id, folder, text, speaker, speed, out));
+    _queue.add(_Job(id, model.id, folder, text, speaker, speed, out));
+    await _start();
+    _sendNext();
     return c.future;
+  }
+
+  // Jobs wait here, not in the worker: the worker gets one at a time, so jobs no longer wanted
+  // (after a jump) can be dropped before they take its time.
+  final _queue = <_Job>[];
+  bool _busy = false;
+
+  void _sendNext() {
+    if (_busy || _queue.isEmpty || _send == null) return;
+    _busy = true;
+    _send!.send(_queue.removeAt(0));
+  }
+
+  /// Drops the jobs that have not started; their futures fail with [Cancelled].
+  void cancelQueued() {
+    for (final job in _queue) {
+      _pending.remove(job.id)?.completeError(const Cancelled());
+    }
+    _queue.clear();
   }
 
   void close() => _send?.send(null);
