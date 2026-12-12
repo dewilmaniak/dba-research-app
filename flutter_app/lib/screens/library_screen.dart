@@ -222,7 +222,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ? const Padding(
                       padding: EdgeInsets.all(14),
                       child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
-                  : IconButton(tooltip: 'Sync now', icon: const Icon(Icons.sync), onPressed: _sync),
+                  : IconButton(
+                      tooltip: app.pendingChanges > 0
+                          ? 'Sync now (${app.pendingChanges} change${app.pendingChanges == 1 ? '' : 's'} not in Mendeley yet)'
+                          : 'Sync now',
+                      icon: Badge(
+                        isLabelVisible: app.pendingChanges > 0,
+                        label: Text('${app.pendingChanges}'),
+                        child: const Icon(Icons.sync),
+                      ),
+                      onPressed: _sync),
             ],
           ),
           body: wide

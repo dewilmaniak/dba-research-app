@@ -11,9 +11,11 @@ import 'mendeley_errors.dart';
 const docType = 'application/vnd.mendeley-document.1+json';
 const folderType = 'application/vnd.mendeley-folder.1+json';
 const fileType = 'application/vnd.mendeley-file.1+json';
+const annotationType = 'application/vnd.mendeley-annotation.1+json';
 const pageSize = 500; // Mendeley's maximum for documents, folders and files
+const annotationPageSize = 200; // annotations accept at most 200 per page
 
-/// Read-only access to the signed-in person's Mendeley library.
+/// Access to the signed-in person's Mendeley library.
 ///
 /// Facts about the API that this relies on:
 /// - list endpoints page with a `Link: <…>; rel="next"` header;
@@ -48,13 +50,14 @@ class MendeleyClient {
 
   void _check(http.BaseResponse r) {
     if (r.statusCode == 401) throw const NotSignedIn('Mendeley did not accept the login. Please sign in again.');
-    if (r.statusCode >= 400) throw MendeleyException('Mendeley error ${r.statusCode}.');
+    if (r.statusCode >= 400) throw MendeleyException('Mendeley error ${r.statusCode}.', status: r.statusCode);
   }
 
   /// Every item of a list endpoint, following the `rel="next"` links.
-  Future<List<Map<String, dynamic>>> all(String path, String accept, [Map<String, String> params = const {}]) async {
+  Future<List<Map<String, dynamic>>> all(String path, String accept,
+      [Map<String, String> params = const {}, int limit = pageSize]) async {
     final out = <Map<String, dynamic>>[];
-    Uri? url = Uri.parse('$mendeleyApi$path').replace(queryParameters: {'limit': '$pageSize', ...params});
+    Uri? url = Uri.parse('$mendeleyApi$path').replace(queryParameters: {'limit': '$limit', ...params});
     while (url != null) {
       final r = await _get(url, accept);
       out.addAll((jsonDecode(r.body) as List).cast<Map<String, dynamic>>());
@@ -69,6 +72,38 @@ class MendeleyClient {
   Future<List<String>> folderDocumentIds(String folderId) async =>
       [for (final d in await all('/folders/$folderId/documents', docType)) d['id'] as String];
   Future<List<Map<String, dynamic>>> files() => all('/files', fileType);
+
+  /// Every highlight and note of the library, or only those of [documentId].
+  Future<List<Map<String, dynamic>>> annotations({String? documentId}) => all('/annotations', annotationType,
+      {'document_id': ?documentId}, annotationPageSize);
+
+  /// One annotation, or null when it is gone.
+  Future<Map<String, dynamic>?> annotation(String id) async {
+    try {
+      final r = await _get(Uri.parse('$mendeleyApi/annotations/$id'), annotationType);
+      return (jsonDecode(r.body) as Map).cast<String, dynamic>();
+    } on MendeleyException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>> createAnnotation(Map<String, dynamic> body) async {
+    final r = await _send('POST', '/annotations',
+        headers: {'Content-Type': annotationType, 'Accept': annotationType}, body: body);
+    return (jsonDecode(r.body) as Map).cast<String, dynamic>();
+  }
+
+  Future<Map<String, dynamic>> updateAnnotation(String id, Map<String, dynamic> patch) async {
+    final r = await _send('PATCH', '/annotations/$id',
+        headers: {'Content-Type': annotationType, 'Accept': annotationType}, body: patch);
+    return (jsonDecode(r.body) as Map).cast<String, dynamic>();
+  }
+
+  Future<void> deleteAnnotation(String id) => _send('DELETE', '/annotations/$id');
+
+  Future<void> updateDocument(String id, Map<String, dynamic> patch) =>
+      _send('PATCH', '/documents/$id', headers: {'Content-Type': docType, 'Accept': docType}, body: patch);
 
   Future<http.Response> _send(String method, String path, {Map<String, String> headers = const {}, Object? body}) async {
     final req = http.Request(method, Uri.parse('$mendeleyApi$path'))

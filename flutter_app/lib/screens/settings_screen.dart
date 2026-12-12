@@ -125,7 +125,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const Icon(Icons.check_circle, color: Colors.green),
                 const SizedBox(width: 8),
                 const Expanded(child: Text('Signed in to Mendeley')),
-                OutlinedButton(onPressed: app.signOut, child: const Text('Sign out')),
+                OutlinedButton(
+                  onPressed: () async {
+                    final waiting = app.pendingChanges;
+                    if (waiting > 0) {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('Sign out?'),
+                          content: Text('$waiting change${waiting == 1 ? ' has' : 's have'} not reached Mendeley yet '
+                              '(highlights, notes or paper details). Signing out throws ${waiting == 1 ? 'it' : 'them'} away. '
+                              'Sync first while online to keep ${waiting == 1 ? 'it' : 'them'}.'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+                            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sign out anyway')),
+                          ],
+                        ),
+                      );
+                      if (ok != true) return;
+                    }
+                    await app.signOut();
+                  },
+                  child: const Text('Sign out')),
               ])
             else if (app.configured)
               Align(

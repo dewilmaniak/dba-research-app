@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dba_research/api/mendeley_auth.dart';
@@ -38,12 +39,70 @@ class FakeMendeley extends http.BaseClient {
     {'id': 'd3', 'title': 'Unfiled', 'created': '2026-03-01T00:00:00Z'},
   ];
 
+  /// Highlights and notes kept by this Mendeley, by id.
+  final annotations = <String, Map<String, dynamic>>{};
+  int _next = 1;
+
+  /// Every request fails as if there were no network.
+  bool offline = false;
+
+  /// The next write is done, but its answer never arrives.
+  bool loseNextAnswer = false;
+
+  /// Document patches received.
+  final documentPatches = <String, List<Map<String, dynamic>>>{};
+
+  /// Someone changes a note in Mendeley itself.
+  void editElsewhere(String id, String text) =>
+      annotations[id] = {...annotations[id]!, 'text': text, 'last_modified': 'elsewhere-${_next++}'};
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (offline) throw const SocketException('offline');
     requests.add(request);
     final u = request.url;
-    http.StreamedResponse json(Object body, {Map<String, String> headers = const {}}) =>
-        http.StreamedResponse(Stream.value(utf8.encode(jsonEncode(body))), 200, headers: headers);
+    http.StreamedResponse json(Object body, {Map<String, String> headers = const {}, int status = 200}) =>
+        http.StreamedResponse(Stream.value(utf8.encode(jsonEncode(body))), status, headers: headers);
+    Map<String, dynamic> body() => (jsonDecode((request as http.Request).body) as Map).cast<String, dynamic>();
+    http.StreamedResponse written(http.StreamedResponse r) {
+      if (loseNextAnswer) {
+        loseNextAnswer = false;
+        throw const SocketException('answer lost');
+      }
+      return r;
+    }
+
+    if (u.path == '/annotations') {
+      if (request.method == 'POST') {
+        final id = 'a${_next++}';
+        final made = {...body(), 'id': id, 'last_modified': 'm${_next++}', 'profile_id': 'me'};
+        annotations[id] = made;
+        return written(json(made, status: 201));
+      }
+      final doc = u.queryParameters['document_id'];
+      return json([for (final a in annotations.values) if (doc == null || a['document_id'] == doc) a]);
+    }
+    if (u.path.startsWith('/annotations/')) {
+      final id = u.pathSegments.last;
+      final a = annotations[id];
+      if (a == null) return json({'message': 'not found'}, status: 404);
+      switch (request.method) {
+        case 'GET':
+          return json(a);
+        case 'PATCH':
+          final changed = annotations[id] = {...a, ...body(), 'last_modified': 'm${_next++}'};
+          return written(json(changed));
+        case 'DELETE':
+          annotations.remove(id);
+          return written(http.StreamedResponse(const Stream.empty(), 204));
+      }
+    }
+    if (request.method == 'PATCH' && u.path.startsWith('/documents/')) {
+      final id = u.pathSegments.last;
+      if (!docs.any((d) => d['id'] == id)) return json({'message': 'not found'}, status: 404);
+      documentPatches.putIfAbsent(id, () => []).add(body());
+      return written(json({...docs.firstWhere((d) => d['id'] == id), ...body()}));
+    }
 
     if (u.host == 's3.example.com') return http.StreamedResponse(Stream.value(storedPdf), 200);
     switch (u.path) {

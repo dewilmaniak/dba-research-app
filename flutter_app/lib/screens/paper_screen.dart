@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api/mendeley_errors.dart';
 import '../api/open_access.dart';
 import '../app_state.dart';
+import '../data/annotations.dart';
 import '../data/library_db.dart';
 import '../services/article.dart';
 import '../services/speaker.dart';
@@ -35,7 +36,7 @@ class _PaperScreenState extends State<PaperScreen> {
       final file = await app.library.ensurePdf(app.client, f);
       if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => ReaderScreen(speaker: app.speaker, paper: _paper, path: file.path),
+        builder: (_) => ReaderScreen(speaker: app.speaker, paper: _paper, path: file.path, app: app, file: f),
       ));
     } on MendeleyException catch (e) {
       _snack(e.message);
@@ -96,13 +97,76 @@ class _PaperScreenState extends State<PaperScreen> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    app.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    app.removeListener(_reload);
+    super.dispose();
+  }
+
+  /// After a sync or a change: the paper as it is now.
+  void _reload() {
+    final now = app.library.paper(_paper.id);
+    if (now != null && mounted) setState(() => _paper = now);
+  }
+
+  Annotation? get _note =>
+      app.annotations(_paper.id).where((a) => a.type == AnnotationType.note).firstOrNull;
+
+  Future<void> _editNote() async {
+    final note = _note;
+    final text = TextEditingController(text: note?.text ?? '');
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Notes on this paper'),
+        content: SizedBox(
+          width: 520,
+          child: TextField(controller: text, autofocus: true, minLines: 6, maxLines: 16,
+              decoration: const InputDecoration(border: OutlineInputBorder())),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, text.text), child: const Text('Save')),
+        ],
+      ),
+    );
+    text.dispose();
+    if (saved == null || saved.trim() == (note?.text ?? '').trim()) return;
+    if (note == null) {
+      app.addAnnotation({'type': 'note', 'document_id': _paper.id, 'text': saved.trim()});
+    } else if (saved.trim().isEmpty) {
+      app.deleteAnnotation(note.id);
+    } else {
+      app.updateAnnotation(note.id, {'text': saved.trim()});
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = _paper;
+    final note = _note;
+    final marks = app.annotations(p.id).where((a) => a.type != AnnotationType.note).length;
     final t = Theme.of(context).textTheme;
     final rating = app.rate(p);
     final link = libraryLink(app.libraryLinkTemplate, p.doi);
     return Scaffold(
-      appBar: AppBar(title: const Text('Paper')),
+      appBar: AppBar(title: const Text('Paper'), actions: [
+        IconButton(
+          tooltip: p.read ? 'Mark as unread' : 'Mark as read',
+          icon: Icon(p.read ? Icons.mark_email_read_outlined : Icons.mark_email_unread_outlined),
+          onPressed: () => app.updatePaper(p.id, {'read': !p.read}),
+        ),
+        IconButton(
+          tooltip: p.starred ? 'Remove from favourites' : 'Add to favourites',
+          icon: Icon(p.starred ? Icons.star : Icons.star_border, color: p.starred ? Colors.amber.shade700 : null),
+          onPressed: () => app.updatePaper(p.id, {'starred': !p.starred}),
+        ),
+      ]),
       body: ListenableBuilder(
         listenable: app.speaker,
         builder: (context, _) => ListView(
@@ -163,6 +227,21 @@ class _PaperScreenState extends State<PaperScreen> {
               const SizedBox(height: 12),
               Wrap(spacing: 6, runSpacing: 6, children: [for (final tag in p.tags) Chip(label: Text(tag))]),
             ],
+            const SizedBox(height: 20),
+            Row(children: [
+              Text('Notes', style: t.titleMedium),
+              if (marks > 0) ...[
+                const SizedBox(width: 8),
+                Text('· $marks highlight${marks == 1 ? '' : 's'} and notes in the PDF', style: t.bodySmall),
+              ],
+              const Spacer(),
+              TextButton.icon(
+                onPressed: _editNote,
+                icon: Icon(note == null ? Icons.add : Icons.edit_outlined, size: 18),
+                label: Text(note == null ? 'Add' : 'Edit'),
+              ),
+            ]),
+            if (note != null) SelectableText(note.text, style: t.bodyLarge?.copyWith(height: 1.4)),
             const SizedBox(height: 20),
             Text('Abstract', style: t.titleMedium),
             const SizedBox(height: 6),

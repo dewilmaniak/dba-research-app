@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,7 @@ import 'api/mendeley_client.dart';
 import 'api/mendeley_errors.dart';
 import 'api/open_access.dart';
 import 'api/scopus.dart';
+import 'data/annotations.dart';
 import 'data/library_db.dart';
 import 'data/rankings.dart';
 import 'data/research_db.dart';
@@ -172,8 +174,34 @@ class AppState extends ChangeNotifier {
   }
 
   Future<SyncResult> sync() async {
+    if (_running != null) {
+      // one at a time; a change made meanwhile is sent by one more round
+      _again = true;
+      return _running!;
+    }
+    _syncTimer?.cancel();
     syncing = true;
     notifyListeners();
+    final run = _sync();
+    _running = run;
+    try {
+      return await run;
+    } finally {
+      _running = null;
+      syncing = false;
+      notifyListeners();
+      if (_again) {
+        _again = false;
+        _scheduleSync(const Duration(seconds: 1));
+      }
+    }
+  }
+
+  Future<SyncResult>? _running;
+  bool _again = false;
+  Timer? _syncTimer;
+
+  Future<SyncResult> _sync() async {
     try {
       final r = await library.sync(client);
       libraryVersion++;
@@ -182,13 +210,56 @@ class AppState extends ChangeNotifier {
     } on NotSignedIn {
       await refreshLogin();
       rethrow;
-    } finally {
-      syncing = false;
-      notifyListeners();
+    } on MendeleyException {
+      // changes still waiting: try again in a while, by itself
+      if (library.pendingCount > 0) _scheduleSync(const Duration(seconds: 20));
+      rethrow;
     }
   }
 
+  void _scheduleSync(Duration after) {
+    _syncTimer?.cancel();
+    if (!signedIn) return;
+    _syncTimer = Timer(after, () => sync().then((_) {}, onError: (_) {}));
+  }
+
+  /// Changes made on this device that Mendeley has not got yet.
+  int get pendingChanges => library.pendingCount;
+
+  /// After a change on this device: show it at once, send it to Mendeley a few seconds later.
+  void _changed() {
+    libraryVersion++;
+    notifyListeners();
+    _scheduleSync(const Duration(seconds: 5));
+  }
+
+  // --- highlights, notes and paper details; kept here at once, sent by the next sync ---
+
+  List<Annotation> annotations(String documentId) => library.annotations(documentId);
+
+  Annotation addAnnotation(Map<String, dynamic> data) {
+    final a = library.addAnnotation(data);
+    _changed();
+    return a;
+  }
+
+  void updateAnnotation(String id, Map<String, dynamic> patch) {
+    library.updateAnnotation(id, patch);
+    _changed();
+  }
+
+  void deleteAnnotation(String id) {
+    library.deleteAnnotation(id);
+    _changed();
+  }
+
+  void updatePaper(String id, Map<String, dynamic> patch) {
+    library.updateDocument(id, patch);
+    _changed();
+  }
+
   Future<void> signOut() async {
+    _syncTimer?.cancel();
     await speaker.stop();
     await auth.signOut();
     library.clear(); // the local copy belongs to the account that signed out

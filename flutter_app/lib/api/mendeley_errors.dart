@@ -1,7 +1,10 @@
 /// Problems talking to Mendeley, with messages meant for the person using the app.
 class MendeleyException implements Exception {
-  const MendeleyException(this.message);
+  const MendeleyException(this.message, {this.status});
   final String message;
+
+  /// The HTTP status Mendeley answered with, if it answered.
+  final int? status;
   @override
   String toString() => message;
 }
