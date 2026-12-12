@@ -419,6 +419,33 @@ class LibraryDb {
 
   Paper? paper(String id) => papers().where((p) => p.id == id).firstOrNull;
 
+  /// Moves a paper to Mendeley's trash: gone from this device at once (with its PDFs, highlights
+  /// and waiting changes), sent with the next sync. Mendeley keeps it in its trash.
+  void trashDocument(String id) {
+    final p = paper(id);
+    if (p == null) return;
+    final notes = [for (final r in db.select('SELECT id FROM m_annotations WHERE document_id = ?', [id])) r['id'] as String];
+    db.execute('BEGIN');
+    try {
+      for (final target in [id, ...notes]) {
+        db.execute('DELETE FROM outbox WHERE target = ?', [target]);
+      }
+      db.execute('DELETE FROM m_annotations WHERE document_id = ?', [id]);
+      db.execute('DELETE FROM m_files WHERE document_id = ?', [id]);
+      db.execute('DELETE FROM m_folder_docs WHERE document_id = ?', [id]);
+      db.execute('DELETE FROM m_documents WHERE id = ?', [id]);
+      _enqueue(OutboxKind.trashDocument, id, const {});
+      db.execute('COMMIT');
+    } catch (_) {
+      db.execute('ROLLBACK');
+      rethrow;
+    }
+    for (final f in p.files) {
+      final local = pdfFile(f);
+      if (local.existsSync()) local.deleteSync();
+    }
+  }
+
   // --- the outbox ---
 
   int get pendingCount => db.select('SELECT COUNT(*) AS n FROM outbox').first['n'] as int;
@@ -527,6 +554,13 @@ class LibraryDb {
           await client.updateDocument(e.target, e.body);
         } on MendeleyException catch (x) {
           if (x.status != 404) rethrow;
+        }
+        _done(e.seq);
+      case OutboxKind.trashDocument:
+        try {
+          await client.trashDocument(e.target);
+        } on MendeleyException catch (x) {
+          if (x.status != 404) rethrow; // already gone
         }
         _done(e.seq);
     }

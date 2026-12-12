@@ -264,6 +264,13 @@ class AppState extends ChangeNotifier {
     _changed();
   }
 
+  /// Moves the paper to Mendeley's trash (see [LibraryDb.trashDocument]).
+  void trashPaper(String id) {
+    if (speaker.paperId == id) speaker.stop();
+    library.trashDocument(id);
+    _changed();
+  }
+
   void updatePaper(String id, Map<String, dynamic> patch) {
     library.updateDocument(id, patch);
     _changed();

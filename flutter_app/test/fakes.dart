@@ -52,6 +52,9 @@ class FakeMendeley extends http.BaseClient {
   /// Document patches received.
   final documentPatches = <String, List<Map<String, dynamic>>>{};
 
+  /// Papers moved to the trash.
+  final trashed = <String>{};
+
   /// The PDFs this Mendeley has, as the files list gives them.
   final files = <Map<String, dynamic>>[
     {'id': 'file1', 'document_id': 'd1', 'file_name': 'teece.pdf', 'filehash': 'abc123',
@@ -110,6 +113,12 @@ class FakeMendeley extends http.BaseClient {
       return written(json({...docs.firstWhere((d) => d['id'] == id), ...body()}));
     }
 
+    if (request.method == 'POST' && u.path.startsWith('/documents/') && u.path.endsWith('/trash')) {
+      final id = u.pathSegments[1];
+      if (!docs.any((d) => d['id'] == id)) return json({'message': 'not found'}, status: 404);
+      trashed.add(id);
+      return written(http.StreamedResponse(const Stream.empty(), 204));
+    }
     if (u.path.startsWith('/files/') && request.method == 'DELETE') {
       final before = files.length;
       files.removeWhere((f) => f['id'] == u.pathSegments.last);

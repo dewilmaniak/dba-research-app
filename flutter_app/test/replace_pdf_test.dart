@@ -59,4 +59,21 @@ void main() {
     expect(opensInBrowserOnly('10.5465/amj.2020.0001'), isFalse);
     expect(opensInBrowserOnly(null), isFalse);
   });
+
+  test('a paper moved to the trash is gone here at once and sent with the next sync', () async {
+    final paper = lib.paper('d1')!;
+    await lib.ensurePdf(client, paper.files.single);
+    lib.updateDocument('d1', {'read': false}); // a waiting change for it is dropped, not sent
+    server.offline = true;
+    lib.trashDocument('d1');
+    expect(lib.paper('d1'), isNull);
+    expect(lib.hasPdf(paper.files.single), isFalse);
+    expect(lib.pending().map((e) => e.kind.name), ['trashDocument']);
+
+    server.offline = false;
+    await lib.sync(client);
+    expect(server.trashed, {'d1'});
+    expect(server.documentPatches['d1'], isNull);
+    expect(lib.pendingCount, 0);
+  });
 }

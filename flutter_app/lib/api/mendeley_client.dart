@@ -105,6 +105,9 @@ class MendeleyClient {
   Future<void> updateDocument(String id, Map<String, dynamic> patch) =>
       _send('PATCH', '/documents/$id', headers: {'Content-Type': docType, 'Accept': docType}, body: patch);
 
+  /// Moves a paper to Mendeley's trash, where it can still be restored.
+  Future<void> trashDocument(String id) => _send('POST', '/documents/$id/trash');
+
   Future<http.Response> _send(String method, String path, {Map<String, String> headers = const {}, Object? body}) async {
     final req = http.Request(method, Uri.parse('$mendeleyApi$path'))
       ..headers.addAll({'Authorization': 'Bearer ${await auth.accessToken()}', 'User-Agent': userAgent, ...headers});
