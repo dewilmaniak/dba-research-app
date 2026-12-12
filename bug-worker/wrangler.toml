@@ -1,0 +1,16 @@
+name = "dba-companion-bugs"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+REPO = "dewilmaniak/dba-companion-bugs"
+BRANCH = "main"
+
+# at most 5 reports a minute from one address (the secret GITHUB_TOKEN is set with
+# `npx wrangler secret put GITHUB_TOKEN`, never here)
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+simple = { limit = 5, period = 60 }

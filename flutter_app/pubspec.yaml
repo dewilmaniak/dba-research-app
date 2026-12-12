@@ -51,6 +51,8 @@ dependencies:
   audioplayers: ^6.8.1
   archive: ^4.7.1
   html: ^0.15.8
+  pasteboard: ^0.6.2
+  package_info_plus: ^10.2.2
 
 dev_dependencies:
   flutter_test:

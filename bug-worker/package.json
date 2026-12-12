@@ -1,0 +1,6 @@
+{
+  "name": "dba-companion-bugs",
+  "private": true,
+  "type": "module",
+  "scripts": {"test": "node --test test", "deploy": "npx wrangler deploy"}
+}

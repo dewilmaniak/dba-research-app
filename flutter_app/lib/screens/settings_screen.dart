@@ -5,7 +5,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api/mendeley_auth.dart';
 import '../api/mendeley_errors.dart';
 import '../app_state.dart';
+import '../services/bug_report.dart';
 import '../theme.dart';
+import 'bug_report_dialog.dart';
 import '../data/rankings.dart';
 import '../services/secrets.dart';
 import 'sign_in.dart';
@@ -133,6 +135,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                  trailing: const Icon(Icons.north_east_rounded, size: 18),
                  onTap: () => launchUrl(Uri.parse('https://my.wbs.ac.uk/-/profile/me/mytutor/'),
                      mode: LaunchMode.externalApplication),
+               ),
+             ),
+             Card(
+               child: ListTile(
+                 leading: const Icon(Icons.bug_report_outlined),
+                 title: const Text('Report a bug'),
+                 subtitle: const Text('A screenshot and what went wrong, as an issue on GitHub'),
+                 onTap: () {
+                   BugReports.section = 'Settings';
+                   reportBug(context);
+                 },
                ),
              ),
              const SizedBox(height: 12),

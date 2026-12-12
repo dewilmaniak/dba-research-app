@@ -5,16 +5,19 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'api/mendeley_errors.dart';
 import 'app_state.dart';
+import 'screens/bug_report_dialog.dart';
 import 'screens/history_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/listen_bar.dart';
 import 'screens/saved_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
+import 'services/bug_report.dart';
 import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  BugReports.watchErrors();
   final app = await AppState.create();
   runApp(DbaResearchApp(app: app));
 }
@@ -32,10 +35,17 @@ class DbaResearchApp extends StatelessWidget {
         darkTheme: appTheme(Brightness.dark),
         home: HomeShell(app: app),
         // the listen controls stay visible on every screen while a paper is read aloud
-        builder: (context, child) => Column(children: [
-          Expanded(child: child!),
-          ListenBar(speaker: app.speaker),
-        ]),
+        // (in an Overlay of its own: the bar sits outside the navigator, and its tooltips need one)
+        // (inside a RepaintBoundary: what "Report bug" takes its screenshot of)
+        builder: (context, child) => RepaintBoundary(
+          key: BugReports.boundary,
+          child: Overlay.wrap(
+            child: Column(children: [
+              Expanded(child: child!),
+              ListenBar(speaker: app.speaker),
+            ]),
+          ),
+        ),
       );
 }
 
@@ -61,6 +71,13 @@ class _HomeShellState extends State<HomeShell> {
       setState(() => _tab = i);
     }
   }
+  /// "Report bug": says which screen is shown, then asks.
+  void _reportBug() {
+    final detail = _navigators[_tab].currentState?.canPop() ?? false;
+    BugReports.section = '${_destinations[_tab].$3}${detail ? ' (a page opened from it)' : ''}';
+    reportBug(context);
+  }
+
   var _asking = false;
   late final AppLifecycleListener _lifecycle;
 
@@ -155,6 +172,7 @@ class _HomeShellState extends State<HomeShell> {
           _Sidebar(
             destinations: _destinations,
             selected: _tab,
+            onReportBug: _reportBug,
             expanded: width >= 1100,
             onSelect: _select,
           ),
@@ -182,12 +200,19 @@ class _HomeShellState extends State<HomeShell> {
 /// The navy bar on the left on computers and tablets: the app's name on top, then the sections.
 /// Wide windows show names beside the icons, narrower ones names below them.
 class _Sidebar extends StatelessWidget {
-  const _Sidebar({required this.destinations, required this.selected, required this.expanded, required this.onSelect});
+  const _Sidebar({
+    required this.destinations,
+    required this.selected,
+    required this.expanded,
+    required this.onSelect,
+    required this.onReportBug,
+  });
 
   final List<(IconData, IconData, String)> destinations;
   final int selected;
   final bool expanded;
   final ValueChanged<int> onSelect;
+  final VoidCallback onReportBug;
 
   @override
   Widget build(BuildContext context) {
@@ -221,8 +246,11 @@ class _Sidebar extends StatelessWidget {
           for (final (i, (icon, selectedIcon, label)) in destinations.indexed)
             if (i < destinations.length - 1) _item(context, i, icon, selectedIcon, label),
           const Spacer(),
-          _link(context, Icons.event_note_rounded, 'Supervisor meeting', 'Log a meeting with your supervisor (WBS)',
-              supervisorMeetingUrl),
+          _link(context, Icons.bug_report_outlined, 'Report bug', 'Bug', 'Send a screenshot and what went wrong',
+              onReportBug, outside: false),
+          _link(context, Icons.event_note_rounded, 'Supervisor meeting', 'Supervisor',
+              'Log a meeting with your supervisor (WBS)',
+              () => launchUrl(supervisorMeetingUrl, mode: LaunchMode.externalApplication)),
           const SizedBox(height: 2),
           _item(context, destinations.length - 1, destinations.last.$1, destinations.last.$2, destinations.last.$3),
           const SizedBox(height: 14),
@@ -232,7 +260,8 @@ class _Sidebar extends StatelessWidget {
   }
 
   /// A link out of the app (opens in the browser), looking like the sections but with an arrow.
-  Widget _link(BuildContext context, IconData icon, String label, String tooltip, Uri url) {
+  Widget _link(BuildContext context, IconData icon, String label, String short, String tooltip, VoidCallback onTap,
+      {bool outside = true}) {
     final t = Theme.of(context).textTheme;
     const color = Colors.white70;
     return Padding(
@@ -242,7 +271,7 @@ class _Sidebar extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           hoverColor: Colors.white.withValues(alpha: 0.06),
-          onTap: () => launchUrl(url, mode: LaunchMode.externalApplication),
+          onTap: onTap,
           child: Container(
             height: expanded ? 42 : 58,
             padding: EdgeInsets.symmetric(horizontal: expanded ? 12 : 0),
@@ -252,12 +281,12 @@ class _Sidebar extends StatelessWidget {
                     Icon(icon, size: 21, color: color),
                     const SizedBox(width: 12),
                     Expanded(child: Text(label, style: t.bodyMedium?.copyWith(color: color, fontWeight: FontWeight.w500))),
-                    const Icon(Icons.north_east_rounded, size: 14, color: Colors.white38),
+                    if (outside) const Icon(Icons.north_east_rounded, size: 14, color: Colors.white38),
                   ])
                 : Column(mainAxisSize: MainAxisSize.min, children: [
                     Icon(icon, size: 22, color: color),
                     const SizedBox(height: 4),
-                    Text('Supervisor',
+                    Text(short,
                         style: t.labelSmall?.copyWith(color: color, fontWeight: FontWeight.w500, fontSize: 11)),
                   ]),
           ),
