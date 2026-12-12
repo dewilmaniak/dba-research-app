@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/mendeley_errors.dart';
 import '../app_state.dart';
 import '../data/library_db.dart';
+import '../data/annotations.dart';
+import '../theme.dart';
 import 'paper_screen.dart';
 import 'sign_in.dart';
 
@@ -131,7 +133,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
         final list = Column(children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            padding: const EdgeInsets.fromLTRB(20, 4, 12, 6),
             child: Row(children: [
               Expanded(
                 child: TextField(
@@ -139,8 +141,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   decoration: InputDecoration(
                     isDense: true,
                     prefixIcon: const Icon(Icons.search),
-                    hintText: 'Filter by title, author, journal, tag…',
-                    border: const OutlineInputBorder(),
+                    hintText: 'Search library',
                     suffixIcon: _query.isEmpty
                         ? null
                         : IconButton(
@@ -163,7 +164,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ]),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+            padding: const EdgeInsets.fromLTRB(22, 2, 20, 8),
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
@@ -174,7 +175,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         if (app.pdfDownload case (final done, final total)) 'saving PDFs for offline use $done of $total'
                         else if (app.missingPdfCount case final n when n > 0) '$n PDFs not on this device yet',
                       ].join(' · '),
-                style: Theme.of(context).textTheme.bodySmall,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
             ),
           ),
@@ -188,8 +189,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           child: Text(app.library.lastSync == null ? '' : 'No papers here.', textAlign: TextAlign.center)),
                     ])
                   : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                       itemCount: papers.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (_, i) => _PaperTile(app: app, paper: papers[i]),
                     ),
             ),
@@ -198,7 +200,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
         return Scaffold(
           appBar: AppBar(
-            title: Text(wide ? 'Mendeley library' : folderName),
+            title: Text(wide ? 'Library' : folderName),
+            toolbarHeight: 64,
             actions: [
               if (!wide && folders.isNotEmpty)
                 IconButton(
@@ -237,11 +240,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
           body: wide
               ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   SizedBox(
-                    width: 260,
+                    width: 240,
                     child: _FolderList(
                         folders: folders, total: app.library.papers().length, selected: _folderId, onPick: _pickFolder),
                   ),
-                  const VerticalDivider(width: 1),
                   Expanded(child: list),
                 ])
               : list,
@@ -292,13 +294,22 @@ class _FolderList extends StatelessWidget {
     if (folders.isEmpty) {
       rows.add(const Padding(padding: EdgeInsets.all(16), child: Text('No folders')));
     }
-    return ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: rows);
+    return ListView(padding: const EdgeInsets.fromLTRB(12, 4, 4, 16), children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 0, 8),
+        child: Text('FOLDERS',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                letterSpacing: 0.9, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      ),
+      ...rows,
+    ]);
   }
 
   Widget _row(BuildContext context, String? id, String name, int count, int depth, IconData icon) => ListTile(
         dense: true,
         selected: id == selected,
         contentPadding: EdgeInsets.only(left: 12.0 + depth * 16, right: 12),
+        visualDensity: const VisualDensity(vertical: -1),
         leading: Icon(icon, size: 20),
         title: Text(name, overflow: TextOverflow.ellipsis),
         trailing: Text('$count', style: Theme.of(context).textTheme.bodySmall),
@@ -315,32 +326,93 @@ class _PaperTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    final meta = [paper.authorsShort, if (paper.year != null) '${paper.year}', if (paper.source != null) paper.source!]
-        .where((s) => s.isNotEmpty)
-        .join(' · ');
+    final s = Theme.of(context).colorScheme;
+    final rating = app.rate(paper);
     final hasLocalPdf = paper.files.any(app.library.hasPdf);
-    return ListTile(
-      title: Text.rich(
-        TextSpan(children: [
-          if (paper.starred) const TextSpan(text: '★ ', style: TextStyle(color: Color(0xFFC9A227))),
-          TextSpan(text: paper.title),
-        ]),
-        // unread papers have a heavy title; read ones are plain and grey
-        style: paper.read
-            ? t.titleSmall?.copyWith(fontWeight: FontWeight.w400, color: Theme.of(context).colorScheme.outline)
-            : t.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(meta, maxLines: 2, overflow: TextOverflow.ellipsis),
-      trailing: paper.files.isEmpty
-          ? null
-          : Tooltip(
-              message: hasLocalPdf ? 'PDF on this device' : 'PDF in Mendeley, downloaded when you open it',
-              child: Icon(hasLocalPdf ? Icons.picture_as_pdf : Icons.cloud_download_outlined,
-                  color: hasLocalPdf ? Theme.of(context).colorScheme.primary : null),
+    final marks = app.annotations(paper.id).where((a) => a.type != AnnotationType.note).length;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PaperScreen(app: app, paper: paper))),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            // a dot for papers not read yet, like unread mail
+            Padding(
+              padding: const EdgeInsets.only(top: 6, right: 12),
+              child: Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: paper.read ? Colors.transparent : s.primary),
+              ),
             ),
-      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PaperScreen(app: app, paper: paper))),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(paper.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.titleSmall?.copyWith(
+                        fontSize: 15,
+                        height: 1.3,
+                        fontWeight: paper.read ? FontWeight.w500 : FontWeight.w700,
+                        color: paper.read ? s.onSurface.withValues(alpha: 0.78) : s.onSurface)),
+                const SizedBox(height: 4),
+                Text(
+                  [paper.authorsShort, if (paper.year != null) '${paper.year}'].where((x) => x.isNotEmpty).join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.bodySmall?.copyWith(color: s.onSurfaceVariant),
+                ),
+                if (paper.source != null || rating.ajg != null || rating.vhb != null) ...[
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    if (rating.ajg != null) ...[
+                      RatingBadge('AJG ${rating.ajg}', top: isTopRating(ajg: rating.ajg)),
+                      const SizedBox(width: 6),
+                    ],
+                    if (rating.vhb != null) ...[
+                      RatingBadge('VHB ${rating.vhb}', top: isTopRating(vhb: rating.vhb)),
+                      const SizedBox(width: 8),
+                    ],
+                    if (paper.source != null)
+                      Expanded(
+                        child: Text(paper.source!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.bodySmall?.copyWith(color: s.onSurfaceVariant, fontStyle: FontStyle.italic)),
+                      ),
+                  ]),
+                ],
+              ]),
+            ),
+            const SizedBox(width: 8),
+            Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+              if (paper.starred) const Icon(Icons.star_rounded, size: 20, color: Brand.gold),
+              if (paper.files.isNotEmpty)
+                Tooltip(
+                  message: hasLocalPdf ? 'PDF on this device' : 'PDF in Mendeley, downloaded when you open it',
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Icon(hasLocalPdf ? Icons.description_rounded : Icons.cloud_outlined,
+                        size: 19, color: hasLocalPdf ? s.primary : s.onSurfaceVariant),
+                  ),
+                ),
+              if (marks > 0)
+                Tooltip(
+                  message: '$marks highlights and notes',
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.border_color_rounded, size: 14, color: s.onSurfaceVariant),
+                      const SizedBox(width: 3),
+                      Text('$marks', style: t.labelSmall?.copyWith(color: s.onSurfaceVariant)),
+                    ]),
+                  ),
+                ),
+            ]),
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -354,7 +426,7 @@ class _Message extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Mendeley library')),
+        appBar: AppBar(title: const Text('Library')),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(32),

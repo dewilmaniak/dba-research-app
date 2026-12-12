@@ -56,8 +56,8 @@ class _ListenBarState extends State<ListenBar> {
           ].join(' · ');
           final sentence = at < s.pieces.length ? s.pieces[at] : '';
           return Material(
-            elevation: 6,
-            color: scheme.surfaceContainerHigh,
+            color: scheme.surface,
+            shape: Border(top: BorderSide(color: scheme.outlineVariant)),
             child: SafeArea(
               top: false,
               child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -70,11 +70,12 @@ class _ListenBarState extends State<ListenBar> {
                 ),
                 if (_chapters && s.chapters.isNotEmpty) _chapterList(context, chapter),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 8, 6),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 12, 10),
                   child: Row(children: [
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                        Text(s.title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.labelMedium),
+                        Text(s.title ?? '',
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: t.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
                         InkWell(
                           onTap: s.chapters.isEmpty ? null : () => setState(() => _chapters = !_chapters),
                           child: Row(children: [
@@ -82,7 +83,7 @@ class _ListenBarState extends State<ListenBar> {
                               child: Text(where,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: t.bodySmall?.copyWith(color: scheme.primary)),
+                                  style: t.labelMedium?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600)),
                             ),
                             if (s.chapters.isNotEmpty)
                               Icon(_chapters ? Icons.expand_more : Icons.expand_less, size: 16, color: scheme.primary),
@@ -90,26 +91,41 @@ class _ListenBarState extends State<ListenBar> {
                         ),
                         const SizedBox(height: 2),
                         // the sentence being read (while dragging: the one it would go on with)
-                        Text(sentence, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.bodyMedium),
+                        Text(sentence,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.bodyMedium?.copyWith(color: scheme.onSurfaceVariant, height: 1.35)),
                       ]),
                     ),
+                    const SizedBox(width: 8),
                     IconButton(
-                      icon: const Icon(Icons.skip_previous),
+                      tooltip: s.chapters.isEmpty ? 'Back one sentence' : 'Previous chapter',
+                      icon: const Icon(Icons.skip_previous_rounded),
                       onPressed: s.chapters.isEmpty ? () => s.skip(-1) : s.previousChapter,
                     ),
                     IconButton.filled(
-                      icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+                      tooltip: playing ? 'Pause' : 'Play',
+                      iconSize: 28,
+                      style: IconButton.styleFrom(shape: const CircleBorder(), fixedSize: const Size(48, 48)),
+                      icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
                       onPressed: playing ? s.pause : s.resume,
                     ),
                     IconButton(
-                      icon: const Icon(Icons.skip_next),
+                      tooltip: s.chapters.isEmpty ? 'Forward one sentence' : 'Next chapter',
+                      icon: const Icon(Icons.skip_next_rounded),
                       onPressed: s.chapters.isEmpty ? () => s.skip(1) : s.nextChapter,
                     ),
-                    TextButton(
-                      onPressed: () => s.setSpeed(speeds[(speeds.indexOf(s.speed) + 1) % speeds.length]),
-                      child: Text('${s.speed}x'),
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      message: 'Reading speed',
+                      child: FilledButton.tonal(
+                        style: FilledButton.styleFrom(
+                            minimumSize: const Size(56, 36), padding: const EdgeInsets.symmetric(horizontal: 10)),
+                        onPressed: () => s.setSpeed(speeds[(speeds.indexOf(s.speed) + 1) % speeds.length]),
+                        child: Text('${s.speed}×'),
+                      ),
                     ),
-                    IconButton(icon: const Icon(Icons.close), onPressed: s.stop),
+                    IconButton(tooltip: 'Stop reading', icon: const Icon(Icons.close_rounded), onPressed: s.stop),
                   ]),
                 ),
               ]),
@@ -201,13 +217,13 @@ class _BarPainter extends CustomPainter {
     final w = size.width - 2 * inset;
     final y = size.height / 2;
     final track = Paint()
-      ..color = scheme.primary.withValues(alpha: 0.2)
+      ..color = scheme.outlineVariant
       ..strokeWidth = 4
       ..strokeCap = StrokeCap.round;
     canvas.drawLine(Offset(inset, y), Offset(inset + w, y), track);
     canvas.drawLine(Offset(inset, y), Offset(inset + w * value, y), track..color = scheme.primary);
     final mark = Paint()
-      ..color = scheme.surfaceContainerHigh
+      ..color = scheme.surface
       ..strokeWidth = 2;
     for (final m in marks) {
       canvas.drawLine(Offset(inset + w * m, y - 2), Offset(inset + w * m, y + 2), mark);

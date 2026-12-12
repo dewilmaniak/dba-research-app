@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api/mendeley_errors.dart';
 import 'app_state.dart';
@@ -10,14 +11,13 @@ import 'screens/listen_bar.dart';
 import 'screens/saved_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final app = await AppState.create();
   runApp(DbaResearchApp(app: app));
 }
-
-const _accent = Color(0xFF5B2A86); // same purple as the desktop app
 
 class DbaResearchApp extends StatelessWidget {
   const DbaResearchApp({super.key, required this.app});
@@ -26,10 +26,10 @@ class DbaResearchApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'DBA Research',
+        title: 'DBA Companion',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(colorSchemeSeed: _accent),
-        darkTheme: ThemeData(colorSchemeSeed: _accent, brightness: Brightness.dark),
+        theme: appTheme(Brightness.light),
+        darkTheme: appTheme(Brightness.dark),
         home: HomeShell(app: app),
         // the listen controls stay visible on every screen while a paper is read aloud
         builder: (context, child) => Column(children: [
@@ -51,6 +51,16 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   var _tab = 0;
+  final _navigators = List.generate(5, (_) => GlobalKey<NavigatorState>());
+
+  /// A section picked: shown as it was left; picked again while shown, back to its start.
+  void _select(int i) {
+    if (i == _tab) {
+      _navigators[i].currentState?.popUntil((r) => r.isFirst);
+    } else {
+      setState(() => _tab = i);
+    }
+  }
   var _asking = false;
   late final AppLifecycleListener _lifecycle;
 
@@ -108,11 +118,11 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   static const _destinations = [
-    (Icons.travel_explore_outlined, Icons.travel_explore, 'Search'),
-    (Icons.bookmarks_outlined, Icons.bookmarks, 'Saved'),
-    (Icons.library_books_outlined, Icons.library_books, 'Mendeley'),
-    (Icons.history, Icons.history, 'History'),
-    (Icons.settings_outlined, Icons.settings, 'Settings'),
+    (Icons.search_rounded, Icons.search_rounded, 'Search'),
+    (Icons.bookmark_border_rounded, Icons.bookmark_rounded, 'Saved'),
+    (Icons.auto_stories_outlined, Icons.auto_stories_rounded, 'Library'),
+    (Icons.history_rounded, Icons.history_rounded, 'History'),
+    (Icons.tune_rounded, Icons.tune_rounded, 'Settings'),
   ];
 
   @override
@@ -124,34 +134,177 @@ class _HomeShellState extends State<HomeShell> {
       HistoryScreen(app: widget.app),
       SettingsScreen(app: widget.app),
     ];
-    final body = IndexedStack(index: _tab, children: pages);
-    if (MediaQuery.sizeOf(context).width >= 760) {
+    // each section keeps its own pages (a paper, the reader) beside the sidebar
+    final body = PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _navigators[_tab].currentState?.maybePop();
+      },
+      child: IndexedStack(index: _tab, children: [
+        for (final (i, page) in pages.indexed)
+          Navigator(
+            key: _navigators[i],
+            onGenerateRoute: (_) => PageRouteBuilder<void>(pageBuilder: (_, _, _) => page),
+          ),
+      ]),
+    );
+    final width = MediaQuery.sizeOf(context).width;
+    if (width >= 760) {
       return Scaffold(
         body: Row(children: [
-          NavigationRail(
-            selectedIndex: _tab,
-            labelType: NavigationRailLabelType.all,
-            onDestinationSelected: (i) => setState(() => _tab = i),
-            destinations: [
-              for (final (icon, selected, label) in _destinations)
-                NavigationRailDestination(icon: Icon(icon), selectedIcon: Icon(selected), label: Text(label)),
-            ],
+          _Sidebar(
+            destinations: _destinations,
+            selected: _tab,
+            expanded: width >= 1100,
+            onSelect: _select,
           ),
-          const VerticalDivider(width: 1),
           Expanded(child: body),
         ]),
       );
     }
     return Scaffold(
       body: body,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: [
-          for (final (icon, selected, label) in _destinations)
-            NavigationDestination(icon: Icon(icon), selectedIcon: Icon(selected), label: label),
-        ],
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant))),
+        child: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: _select,
+          destinations: [
+            for (final (icon, selected, label) in _destinations)
+              NavigationDestination(icon: Icon(icon), selectedIcon: Icon(selected), label: label),
+          ],
+        ),
       ),
     );
   }
 }
+
+/// The navy bar on the left on computers and tablets: the app's name on top, then the sections.
+/// Wide windows show names beside the icons, narrower ones names below them.
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({required this.destinations, required this.selected, required this.expanded, required this.onSelect});
+
+  final List<(IconData, IconData, String)> destinations;
+  final int selected;
+  final bool expanded;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: expanded ? 216 : 84,
+      color: dark ? const Color(0xFF07101D) : Brand.navy,
+      child: SafeArea(
+        right: false,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const SizedBox(height: 18),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: expanded ? 18 : 0),
+            child: Row(mainAxisAlignment: expanded ? MainAxisAlignment.start : MainAxisAlignment.center, children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.asset('assets/brand/logo.png', width: 40, height: 40, filterQuality: FilterQuality.medium),
+              ),
+              if (expanded) ...[
+                const SizedBox(width: 10),
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('DBA Companion',
+                      style: t.titleSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w700, letterSpacing: -0.2)),
+                  Text('Your research companion', style: t.labelSmall?.copyWith(color: Colors.white54)),
+                ]),
+              ],
+            ]),
+          ),
+          const SizedBox(height: 26),
+          for (final (i, (icon, selectedIcon, label)) in destinations.indexed)
+            if (i < destinations.length - 1) _item(context, i, icon, selectedIcon, label),
+          const Spacer(),
+          _link(context, Icons.event_note_rounded, 'Supervisor meeting', 'Log a meeting with your supervisor (WBS)',
+              supervisorMeetingUrl),
+          const SizedBox(height: 2),
+          _item(context, destinations.length - 1, destinations.last.$1, destinations.last.$2, destinations.last.$3),
+          const SizedBox(height: 14),
+        ]),
+      ),
+    );
+  }
+
+  /// A link out of the app (opens in the browser), looking like the sections but with an arrow.
+  Widget _link(BuildContext context, IconData icon, String label, String tooltip, Uri url) {
+    final t = Theme.of(context).textTheme;
+    const color = Colors.white70;
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: expanded ? 10 : 8, vertical: 2),
+      child: Tooltip(
+        message: tooltip,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          hoverColor: Colors.white.withValues(alpha: 0.06),
+          onTap: () => launchUrl(url, mode: LaunchMode.externalApplication),
+          child: Container(
+            height: expanded ? 42 : 58,
+            padding: EdgeInsets.symmetric(horizontal: expanded ? 12 : 0),
+            alignment: expanded ? Alignment.centerLeft : Alignment.center,
+            child: expanded
+                ? Row(children: [
+                    Icon(icon, size: 21, color: color),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(label, style: t.bodyMedium?.copyWith(color: color, fontWeight: FontWeight.w500))),
+                    const Icon(Icons.north_east_rounded, size: 14, color: Colors.white38),
+                  ])
+                : Column(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(icon, size: 22, color: color),
+                    const SizedBox(height: 4),
+                    Text('Supervisor',
+                        style: t.labelSmall?.copyWith(color: color, fontWeight: FontWeight.w500, fontSize: 11)),
+                  ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _item(BuildContext context, int i, IconData icon, IconData selectedIcon, String label) {
+    final on = i == selected;
+    final t = Theme.of(context).textTheme;
+    final color = on ? Colors.white : Colors.white70;
+    final content = expanded
+        ? Row(children: [
+            Icon(on ? selectedIcon : icon, size: 21, color: color),
+            const SizedBox(width: 12),
+            Text(label, style: t.bodyMedium?.copyWith(color: color, fontWeight: on ? FontWeight.w700 : FontWeight.w500)),
+          ])
+        : Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(on ? selectedIcon : icon, size: 22, color: color),
+            const SizedBox(height: 4),
+            Text(label,
+                style: t.labelSmall?.copyWith(color: color, fontWeight: on ? FontWeight.w700 : FontWeight.w500, fontSize: 11)),
+          ]);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: expanded ? 10 : 8, vertical: 2),
+      child: Material(
+        color: on ? Brand.navyLight : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => onSelect(i),
+          hoverColor: Colors.white.withValues(alpha: 0.06),
+          child: Container(
+            height: expanded ? 42 : 58,
+            padding: EdgeInsets.symmetric(horizontal: expanded ? 12 : 0),
+            alignment: expanded ? Alignment.centerLeft : Alignment.center,
+            decoration: on
+                ? const BoxDecoration(border: Border(left: BorderSide(color: Brand.blueDark, width: 3)))
+                : null,
+            child: Semantics(selected: on, button: true, label: label, child: content),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// WBS: log a meeting with your supervisor (personal tutor) in my.wbs.
+final supervisorMeetingUrl = Uri.parse('https://my.wbs.ac.uk/-/profile/me/mytutor/');

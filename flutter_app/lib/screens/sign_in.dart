@@ -87,7 +87,7 @@ Future<Uri> _signInWithBrowser(Uri url) async {
       req.response.headers.contentType = ContentType.html;
       if (MendeleyAuth.isRedirect(full)) {
         req.response.write('<html><body style="font-family:-apple-system,Segoe UI,sans-serif;padding:40px">'
-            '<h2>Signed in to Mendeley</h2><p>You can close this window and go back to DBA Research.</p></body></html>');
+            '<h2>Signed in to Mendeley</h2><p>You can close this window and go back to DBA Companion.</p></body></html>');
         if (!done.isCompleted) done.complete(full);
       } else {
         req.response.statusCode = 404;

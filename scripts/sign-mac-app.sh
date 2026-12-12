@@ -3,7 +3,7 @@
 # inside, then the app, with the Developer ID certificate, hardened runtime and a secure timestamp,
 # and puts in the Developer ID provisioning profile the iCloud Keychain entitlement needs.
 #
-#   scripts/sign-mac-app.sh "path/DBA Research.app" path/profile.provisionprofile ["identity"]
+#   scripts/sign-mac-app.sh "path/DBA Companion.app" path/profile.provisionprofile ["identity"]
 set -euo pipefail
 APP="$1"
 PROFILE="$2"

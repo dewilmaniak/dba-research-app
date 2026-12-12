@@ -1,4 +1,4 @@
-; Windows installer for DBA Research (Inno Setup). Built by .github/workflows/flutter-windows.yml.
+; Windows installer for DBA Companion (Inno Setup). Built by .github/workflows/flutter-windows.yml.
 ; Installs for the current user only, so no administrator rights are needed.
 
 #ifndef AppVersion
@@ -7,15 +7,15 @@
 
 [Setup]
 AppId={{7FAC8C44-2D58-4BF8-BB38-BC17C32DFAF4}
-AppName=DBA Research
+AppName=DBA Companion
 AppVersion={#AppVersion}
 AppPublisher=Dennis Wilsmann
-DefaultDirName={localappdata}\Programs\DBA Research
-DefaultGroupName=DBA Research
+DefaultDirName={localappdata}\Programs\DBA Companion
+DefaultGroupName=DBA Companion
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\build\windows\installer
-OutputBaseFilename=DBA-Research-Setup
+OutputBaseFilename=DBA-Companion-Setup
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
@@ -27,11 +27,11 @@ WizardStyle=modern
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\DBA Research"; Filename: "{app}\dba_research.exe"
-Name: "{autodesktop}\DBA Research"; Filename: "{app}\dba_research.exe"; Tasks: desktopicon
+Name: "{autoprograms}\DBA Companion"; Filename: "{app}\dba_research.exe"
+Name: "{autodesktop}\DBA Companion"; Filename: "{app}\dba_research.exe"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Run]
-Filename: "{app}\dba_research.exe"; Description: "Start DBA Research"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\dba_research.exe"; Description: "Start DBA Companion"; Flags: nowait postinstall skipifsilent

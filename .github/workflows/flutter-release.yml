@@ -56,15 +56,15 @@ jobs:
           flutter build macos --release
 
       - name: Sign
-        run: scripts/sign-mac-app.sh "flutter_app/build/macos/Build/Products/Release/DBA Research.app" "$RUNNER_TEMP/devid.provisionprofile" "$SIGN_IDENTITY"
+        run: scripts/sign-mac-app.sh "flutter_app/build/macos/Build/Products/Release/DBA Companion.app" "$RUNNER_TEMP/devid.provisionprofile" "$SIGN_IDENTITY"
 
       - name: Make .dmg
         run: |
           mkdir dmg
-          ditto "flutter_app/build/macos/Build/Products/Release/DBA Research.app" "dmg/DBA Research.app"
+          ditto "flutter_app/build/macos/Build/Products/Release/DBA Companion.app" "dmg/DBA Companion.app"
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "DBA Research" -srcfolder dmg -ov -format UDZO DBA-Research-Mac.dmg
-          codesign --sign "$SIGN_IDENTITY" --timestamp DBA-Research-Mac.dmg
+          hdiutil create -volname "DBA Companion" -srcfolder dmg -ov -format UDZO DBA-Companion-Mac.dmg
+          codesign --sign "$SIGN_IDENTITY" --timestamp DBA-Companion-Mac.dmg
 
       - name: Notarize and staple
         timeout-minutes: 30
@@ -75,7 +75,7 @@ jobs:
         run: |
           printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/key.p8"
           AUTH=(--key "$RUNNER_TEMP/key.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
-          xcrun notarytool submit DBA-Research-Mac.dmg "${AUTH[@]}" --wait --timeout 25m --output-format json | tee notary.json
+          xcrun notarytool submit DBA-Companion-Mac.dmg "${AUTH[@]}" --wait --timeout 25m --output-format json | tee notary.json
           ID="$(python3 -c 'import json;print(json.load(open("notary.json"))["id"])')"
           STATUS="$(python3 -c 'import json;print(json.load(open("notary.json"))["status"])')"
           if [ "$STATUS" != "Accepted" ]; then
@@ -83,14 +83,14 @@ jobs:
             echo "::error::Notarization status: $STATUS"; exit 1
           fi
           rm -f "$RUNNER_TEMP/key.p8"
-          xcrun stapler staple DBA-Research-Mac.dmg
-          xcrun stapler validate DBA-Research-Mac.dmg
-          spctl --assess --type open --context context:primary-signature --verbose DBA-Research-Mac.dmg
+          xcrun stapler staple DBA-Companion-Mac.dmg
+          xcrun stapler validate DBA-Companion-Mac.dmg
+          spctl --assess --type open --context context:primary-signature --verbose DBA-Companion-Mac.dmg
 
       - uses: actions/upload-artifact@v4
         with:
           name: mac
-          path: DBA-Research-Mac.dmg
+          path: DBA-Companion-Mac.dmg
 
   windows:
     runs-on: windows-latest
@@ -114,7 +114,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: flutter_app/build/windows/installer/DBA-Research-Setup.exe
+          path: flutter_app/build/windows/installer/DBA-Companion-Setup.exe
 
   release:
     needs: [mac, windows]
@@ -128,15 +128,15 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           # always the "latest" release, whatever the old Python app's v* tags say: the links
-          # .../releases/latest/download/DBA-Research-Mac.dmg and ...-Setup.exe lead here
+          # .../releases/latest/download/DBA-Companion-Mac.dmg and ...-Setup.exe lead here
           FLAGS="--latest"
           if [ "${GITHUB_REF_TYPE}" != "tag" ]; then TAG="app-test-${GITHUB_RUN_NUMBER}"; FLAGS="--prerelease --latest=false --target ${GITHUB_SHA}"; fi
           cat > notes.md <<'NOTES'
-          **Mac:** open `DBA-Research-Mac.dmg` and drag DBA Research into Applications. Signed and notarized by Apple.
+          **Mac:** open `DBA-Companion-Mac.dmg` and drag DBA Companion into Applications. Signed and notarized by Apple.
 
-          **Windows:** run `DBA-Research-Setup.exe` (installs for your user, no administrator rights). The installer is not signed yet, so Windows warns on first start: *More info → Run anyway*.
+          **Windows:** run `DBA-Companion-Setup.exe` (installs for your user, no administrator rights). The installer is not signed yet, so Windows warns on first start: *More info → Run anyway*.
 
           The journal ranking lists (AJG, VHB) are not included: import them once in Settings.
           NOTES
-          gh release create "$TAG" --title "DBA Research ${TAG#app-}" --notes-file notes.md ${FLAGS:-} \
-            mac/DBA-Research-Mac.dmg windows/DBA-Research-Setup.exe
+          gh release create "$TAG" --title "DBA Companion ${TAG#app-}" --notes-file notes.md ${FLAGS:-} \
+            mac/DBA-Companion-Mac.dmg windows/DBA-Companion-Setup.exe

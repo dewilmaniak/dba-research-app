@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "ch.wilsmann" "\0"
-            VALUE "FileDescription", "DBA Research" "\0"
+            VALUE "FileDescription", "DBA Companion" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "dba_research" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 ch.wilsmann. All rights reserved." "\0"
             VALUE "OriginalFilename", "dba_research.exe" "\0"
-            VALUE "ProductName", "DBA Research" "\0"
+            VALUE "ProductName", "DBA Companion" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

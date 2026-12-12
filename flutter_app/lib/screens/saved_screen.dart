@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api/mendeley_errors.dart';
 import '../api/open_access.dart';
 import '../app_state.dart';
+import '../theme.dart';
 import '../data/library_db.dart';
 import '../data/research_db.dart';
 import '../services/pdf_inbox.dart';
@@ -162,7 +163,7 @@ class _SavedScreenState extends State<SavedScreen> {
         content: SizedBox(
           width: 520,
           child: TextField(controller: c, maxLines: 10, minLines: 5, autofocus: true,
-              decoration: const InputDecoration(border: OutlineInputBorder())),
+              decoration: const InputDecoration()),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -199,7 +200,8 @@ class _SavedScreenState extends State<SavedScreen> {
           final waiting = items.where((a) => a.status == SavedStatus.awaitingPdf).length;
           return Scaffold(
             appBar: AppBar(
-              title: Text('Saved (${items.length})'),
+              title: const Text('Saved'),
+              toolbarHeight: 64,
               actions: [
                 if (canWatchDownloads && waiting > 0)
                   TextButton.icon(
@@ -212,16 +214,25 @@ class _SavedScreenState extends State<SavedScreen> {
               ],
             ),
             body: items.isEmpty
-                ? const Center(
+                ? Center(
                     child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Text('Nothing saved yet. Save articles from Search with the bookmark.', textAlign: TextAlign.center),
+                      padding: const EdgeInsets.all(32),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.bookmark_border_rounded, size: 44, color: Theme.of(context).colorScheme.outlineVariant),
+                        const SizedBox(height: 12),
+                        Text('Nothing saved yet', style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 6),
+                        Text('Save articles from Search with the bookmark; get their PDFs here.',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                      ]),
                     ),
                   )
                 : ListView.separated(
-                    padding: const EdgeInsets.only(bottom: 40),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
                     itemCount: items.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (_, i) => _tile(items[i]),
                   ),
           );
@@ -234,102 +245,135 @@ class _SavedScreenState extends State<SavedScreen> {
     final hasPdf = a.hasPdf;
     final link = libraryLink(app.libraryLinkTemplate, a.doi);
     Widget btn(String label, IconData icon, VoidCallback? onPressed) => OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
           onPressed: busy ? null : onPressed,
           icon: Icon(icon, size: 18),
           label: Text(label),
         );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: Text(a.title, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w600))),
-          if (busy) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-          IconButton(tooltip: 'Remove', icon: const Icon(Icons.delete_outline), onPressed: () => _remove(a)),
-        ]),
-        Text(
-          [
-            if (a.authors.isNotEmpty) a.authors.join('; '),
-            if (a.year != null) '${a.year}',
-            if (a.journal != null) a.journal!,
-            'cited ${a.citedBy}',
-            if (a.ajg != null) 'AJG ${a.ajg}',
-            if (a.vhb != null) 'VHB ${a.vhb}',
-          ].join(' · '),
-          style: t.bodySmall,
-        ),
-        const SizedBox(height: 4),
-        Wrap(spacing: 6, children: [
-          Chip(
-            visualDensity: VisualDensity.compact,
-            avatar: Icon(
-                switch (a.status) {
-                  SavedStatus.pdf => Icons.picture_as_pdf,
-                  SavedStatus.awaitingPdf => Icons.hourglass_top,
-                  SavedStatus.shortlisted => Icons.bookmark,
+    final sc = Theme.of(context).colorScheme;
+    final (statusIcon, statusText) = switch (a.status) {
+      SavedStatus.pdf when hasPdf => (Icons.description_rounded, 'PDF on this device'),
+      SavedStatus.awaitingPdf => (Icons.hourglass_top_rounded, 'Waiting for the PDF'),
+      _ => (Icons.bookmark_rounded, 'Shortlisted'),
+    };
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 8, 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(a.title, style: t.titleSmall?.copyWith(fontSize: 15, height: 1.3, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    if (a.authors.isNotEmpty) a.authors.length > 2 ? '${a.authors.first} et al.' : a.authors.join(', '),
+                    if (a.year != null) '${a.year}',
+                    'cited ${a.citedBy}',
+                  ].join(' · '),
+                  style: t.bodySmall?.copyWith(color: sc.onSurfaceVariant),
+                ),
+              ]),
+            ),
+            if (busy)
+              const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
+            Builder(
+              builder: (menuContext) => PopupMenuButton<String>(
+                tooltip: 'More',
+                icon: const Icon(Icons.more_horiz_rounded),
+                onSelected: (v) => switch (v) {
+                  'notes' => _notes(a),
+                  'share' => _share(a, menuContext),
+                  'attach' => _attach(a),
+                  'doi' => launchUrl(Uri.parse('https://doi.org/${a.doi}'), mode: LaunchMode.externalApplication),
+                  'wait' => app.cancelWaiting(a),
+                  'remove' => _remove(a),
+                  _ => null,
                 },
-                size: 16),
-            label: Text(switch (a.status) {
-              SavedStatus.pdf when hasPdf => 'PDF on this device',
-              SavedStatus.awaitingPdf => 'Waiting for the PDF',
-              _ => 'Shortlisted',
-            }),
-          ),
-          if (a.mendeleyId != null)
-            Chip(
-                visualDensity: VisualDensity.compact,
-                avatar: const Icon(Icons.check, size: 16),
-                label: Text(a.pdfInMendeley ? 'In Mendeley with PDF' : 'In Mendeley')),
-        ]),
-        if (a.notes.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(a.notes, style: t.bodyMedium?.copyWith(fontStyle: FontStyle.italic)),
-          ),
-        const SizedBox(height: 6),
-        Builder(
-          builder: (tileContext) => Wrap(spacing: 8, runSpacing: 6, children: [
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'notes', child: ListTile(leading: Icon(Icons.edit_note_rounded), title: Text('Notes'))),
+                  if (hasPdf)
+                    const PopupMenuItem(
+                        value: 'share', child: ListTile(leading: Icon(Icons.ios_share_rounded), title: Text('GoodNotes / Share…'))),
+                  if (!hasPdf)
+                    const PopupMenuItem(
+                        value: 'attach', child: ListTile(leading: Icon(Icons.upload_file_rounded), title: Text('Attach PDF…'))),
+                  if (a.doi != null)
+                    const PopupMenuItem(
+                        value: 'doi', child: ListTile(leading: Icon(Icons.open_in_new_rounded), title: Text('Publisher page'))),
+                  if (a.status == SavedStatus.awaitingPdf)
+                    const PopupMenuItem(value: 'wait', child: ListTile(leading: Icon(Icons.close_rounded), title: Text('Stop waiting'))),
+                  const PopupMenuItem(
+                      value: 'remove', child: ListTile(leading: Icon(Icons.delete_outline_rounded), title: Text('Remove'))),
+                ],
+              ),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            if (a.ajg != null) RatingBadge('AJG ${a.ajg}', top: isTopRating(ajg: a.ajg)),
+            if (a.vhb != null) RatingBadge('VHB ${a.vhb}', top: isTopRating(vhb: a.vhb)),
+            if (a.journal != null)
+              Text(a.journal!, style: t.bodySmall?.copyWith(color: sc.onSurfaceVariant, fontStyle: FontStyle.italic)),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            Icon(statusIcon, size: 16, color: a.status == SavedStatus.awaitingPdf ? Brand.gold : sc.primary),
+            const SizedBox(width: 6),
+            Text(statusText, style: t.labelMedium?.copyWith(color: sc.onSurfaceVariant)),
+            if (a.mendeleyId != null) ...[
+              const SizedBox(width: 14),
+              Icon(Icons.check_circle_rounded, size: 16, color: sc.primary),
+              const SizedBox(width: 6),
+              Text(a.pdfInMendeley ? 'In Mendeley with PDF' : 'In Mendeley',
+                  style: t.labelMedium?.copyWith(color: sc.onSurfaceVariant)),
+            ],
+          ]),
+          if (a.notes.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(top: 10, right: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: sc.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(8),
+                border: Border(left: BorderSide(color: sc.primary, width: 3)),
+              ),
+              child: Text(a.notes, style: t.bodyMedium),
+            ),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
             if (hasPdf) ...[
               FilledButton.icon(
-                  style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
                   onPressed: () => _read(a),
-                  icon: const Icon(Icons.menu_book, size: 18),
+                  icon: const Icon(Icons.chrome_reader_mode_outlined, size: 18),
                   label: const Text('Read')),
               ListenableBuilder(
                 listenable: app.speaker,
                 builder: (_, _) {
                   final on = app.speaker.isPlaying('saved:${a.eid}', ListenWhat.article);
-                  return btn(on ? 'Stop' : 'Listen', on ? Icons.stop : Icons.headphones, () => _listen(a));
+                  return btn(on ? 'Stop' : 'Listen', on ? Icons.stop_rounded : Icons.headphones_rounded, () => _listen(a));
                 },
               ),
-              btn('GoodNotes / Share…', Icons.ios_share, () => _share(a, tileContext)),
-            ] else ...[
-              if (a.status != SavedStatus.awaitingPdf)
-                FilledButton.icon(
-                    style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-                    onPressed: busy ? null : () => _getPdf(a),
-                    icon: const Icon(Icons.download, size: 18),
-                    label: const Text('Get PDF')),
-              if (a.status == SavedStatus.awaitingPdf) ...[
-                if (link != null)
-                  canGetPdfInApp
-                      ? btn('Get PDF from library', Icons.local_library_outlined,
-                          () => _run(a.eid, () => _fromLibrary(a, link)))
-                      : btn('Library', Icons.local_library_outlined,
-                          () => launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication)),
-                btn('Stop waiting', Icons.close, () => app.cancelWaiting(a)),
-              ],
-              btn('Attach PDF…', Icons.upload_file, () => _attach(a)),
-            ],
+            ] else if (a.status != SavedStatus.awaitingPdf)
+              FilledButton.icon(
+                  onPressed: busy ? null : () => _getPdf(a),
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: const Text('Get PDF'))
+            else if (link != null)
+              FilledButton.icon(
+                  onPressed: busy
+                      ? null
+                      : canGetPdfInApp
+                          ? () => _run(a.eid, () => _fromLibrary(a, link))
+                          : () => launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication),
+                  icon: const Icon(Icons.local_library_outlined, size: 18),
+                  label: const Text('Get PDF from library')),
             if (a.mendeleyId == null || (hasPdf && !a.pdfInMendeley))
-              btn(a.mendeleyId == null ? 'Add to Mendeley' : 'PDF to Mendeley', Icons.add, () => _toMendeley(a)),
-            btn('Notes', Icons.edit_note, () => _notes(a)),
-            if (a.doi != null)
-              btn('DOI', Icons.open_in_new,
-                  () => launchUrl(Uri.parse('https://doi.org/${a.doi}'), mode: LaunchMode.externalApplication)),
+              btn(a.mendeleyId == null ? 'Add to Mendeley' : 'PDF to Mendeley', Icons.add_rounded, () => _toMendeley(a)),
           ]),
-        ),
-      ]),
+        ]),
+      ),
     );
   }
 }

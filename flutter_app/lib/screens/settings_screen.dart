@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api/mendeley_auth.dart';
 import '../api/mendeley_errors.dart';
 import '../app_state.dart';
+import '../theme.dart';
 import '../data/rankings.dart';
 import '../services/secrets.dart';
 import 'sign_in.dart';
@@ -95,16 +96,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _prefField(String key, String label, String value) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: TextFormField(
-          key: ValueKey('$key:$value'),
-          initialValue: value,
-          autocorrect: false,
-          decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
-          onFieldSubmitted: (v) => app.setPref(key, v),
-          onChanged: (v) => _prefDrafts[key] = v,
-        ),
-      );
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextFormField(
+      key: ValueKey('$key:$value'),
+      initialValue: value,
+      autocorrect: false,
+      decoration: InputDecoration(labelText: label),
+      onFieldSubmitted: (v) => app.setPref(key, v),
+      onChanged: (v) => _prefDrafts[key] = v,
+    ),
+  );
 
   final _prefDrafts = <String, String>{};
 
@@ -112,162 +113,227 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: const Text('Settings'), toolbarHeight: 64),
       body: ListenableBuilder(
         listenable: app,
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Text('Mendeley', style: t.titleLarge),
-            const SizedBox(height: 8),
-            if (app.signedIn)
-              Row(children: [
-                const Icon(Icons.check_circle, color: Colors.green),
-                const SizedBox(width: 8),
-                const Expanded(child: Text('Signed in to Mendeley')),
-                OutlinedButton(
-                  onPressed: () async {
-                    final waiting = app.pendingChanges;
-                    if (waiting > 0) {
-                      final ok = await showDialog<bool>(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('Sign out?'),
-                          content: Text('$waiting change${waiting == 1 ? ' has' : 's have'} not reached Mendeley yet '
-                              '(highlights, notes or paper details). Signing out throws ${waiting == 1 ? 'it' : 'them'} away. '
-                              'Sync first while online to keep ${waiting == 1 ? 'it' : 'them'}.'),
-                          actions: [
-                            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-                            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sign out anyway')),
-                          ],
+        builder: (context, _) => Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
+              children: [
+                if (MediaQuery.sizeOf(context).width < 760) ...[
+             // phones have no sidebar: the WBS link is here
+             Card(
+               child: ListTile(
+                 leading: const Icon(Icons.event_note_rounded),
+                 title: const Text('Log a meeting with your supervisor'),
+                 subtitle: const Text('my.wbs.ac.uk'),
+                 trailing: const Icon(Icons.north_east_rounded, size: 18),
+                 onTap: () => launchUrl(Uri.parse('https://my.wbs.ac.uk/-/profile/me/mytutor/'),
+                     mode: LaunchMode.externalApplication),
+               ),
+             ),
+             const SizedBox(height: 12),
+           ],
+           _group('Mendeley', [
+                  if (app.signedIn)
+                    Row(
+                      children: [
+                        Icon(Icons.check_circle_rounded, color: Theme.of(context).colorScheme.primary),
+                        const SizedBox(width: 8),
+                        const Expanded(child: Text('Signed in to Mendeley')),
+                        OutlinedButton(
+                          onPressed: () async {
+                            final waiting = app.pendingChanges;
+                            if (waiting > 0) {
+                              final ok = await showDialog<bool>(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: const Text('Sign out?'),
+                                  content: Text(
+                                    '$waiting change${waiting == 1 ? ' has' : 's have'} not reached Mendeley yet '
+                                    '(highlights, notes or paper details). Signing out throws ${waiting == 1 ? 'it' : 'them'} away. '
+                                    'Sync first while online to keep ${waiting == 1 ? 'it' : 'them'}.',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(context, false),
+                                      child: const Text('Cancel'),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(context, true),
+                                      child: const Text('Sign out anyway'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (ok != true) return;
+                            }
+                            await app.signOut();
+                          },
+                          child: const Text('Sign out'),
                         ),
-                      );
-                      if (ok != true) return;
-                    }
-                    await app.signOut();
-                  },
-                  child: const Text('Sign out')),
-              ])
-            else if (app.configured)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: FilledButton(
-                  onPressed: () async {
-                    try {
-                      await signInToMendeley(context, app.auth);
-                      await app.refreshLogin();
-                    } on MendeleyException catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-                      }
-                    }
-                  },
-                  child: const Text('Sign in to Mendeley'),
-                ),
-              ),
-            const SizedBox(height: 12),
-            Text.rich(TextSpan(children: [
-              const TextSpan(text: 'Register an app at '),
-              WidgetSpan(
-                alignment: PlaceholderAlignment.baseline,
-                baseline: TextBaseline.alphabetic,
-                child: InkWell(
-                  onTap: () => launchUrl(Uri.parse('https://dev.mendeley.com/myapps.html'),
-                      mode: LaunchMode.externalApplication),
-                  child: Text('dev.mendeley.com/myapps',
-                      style: TextStyle(color: Theme.of(context).colorScheme.primary, decoration: TextDecoration.underline)),
-                ),
-              ),
-              const TextSpan(text: ' with the flow "Authorization code" and the redirect URL '),
-            ])),
-            SelectableText(redirectUri, style: const TextStyle(fontFamily: 'monospace')),
-            const SizedBox(height: 4),
-            Text('If you already use the DBA Research desktop app, the same app ID and secret work here.',
-                style: t.bodySmall),
-            const SizedBox(height: 20),
-            Text('Keys', style: t.titleLarge),
-            Text('Saved on this device only. Secret fields stay empty: leave them empty to keep the saved value.',
-                style: t.bodySmall),
-            const SizedBox(height: 12),
-            for (final e in _fields.entries)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _controllers[e.key],
-                      obscureText: e.value.$2,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      decoration: InputDecoration(
-                        labelText: e.value.$1,
-                        border: const OutlineInputBorder(),
-                        hintText: _cleared.contains(e.key)
-                            ? 'will be removed on save'
-                            : (e.value.$2 && _isSet[e.key] == true ? '•••••• saved' : null),
+                      ],
+                    )
+                  else if (app.configured)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FilledButton(
+                        onPressed: () async {
+                          try {
+                            await signInToMendeley(context, app.auth);
+                            await app.refreshLogin();
+                          } on MendeleyException catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+                            }
+                          }
+                        },
+                        child: const Text('Sign in to Mendeley'),
                       ),
-                      onChanged: (_) => setState(() => _cleared.remove(e.key)),
+                    ),
+                  const SizedBox(height: 12),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        const TextSpan(text: 'Register an app at '),
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.baseline,
+                          baseline: TextBaseline.alphabetic,
+                          child: InkWell(
+                            onTap: () => launchUrl(
+                              Uri.parse('https://dev.mendeley.com/myapps.html'),
+                              mode: LaunchMode.externalApplication,
+                            ),
+                            child: Text(
+                              'dev.mendeley.com/myapps',
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.primary,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const TextSpan(text: ' with the flow "Authorization code" and the redirect URL '),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: _isSet[e.key] == true && !_cleared.contains(e.key)
-                        ? () => setState(() {
-                              _cleared.add(e.key);
-                              _controllers[e.key]!.clear();
-                            })
-                        : null,
-                    child: const Text('Remove'),
+                  SelectableText(redirectUri, style: const TextStyle(fontFamily: 'monospace')),
+                  const SizedBox(height: 4),
+                  Text(
+                    'If you already use the DBA Research desktop app, the same app ID and secret work here.',
+                    style: t.bodySmall,
                   ),
                 ]),
-              ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilledButton(onPressed: _saving ? null : _save, child: const Text('Save')),
-            ),
-            const SizedBox(height: 28),
-            Text('Journal rankings', style: t.titleLarge),
-            Text('Import the AJG (ABS) and VHB-JOURQUAL lists as CSV files. They stay on this device and rate '
-                'search results and papers.', style: t.bodySmall),
-            const SizedBox(height: 12),
-            for (final kind in RankingKind.values)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(children: [
-                  Expanded(
-                    child: Text(
-                        '${kind == RankingKind.ajg ? 'AJG / ABS' : 'VHB-JOURQUAL'}: '
-                        '${(kind == RankingKind.ajg ? app.rankings.ajg : app.rankings.vhb).journals} journals'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _importRanking(kind),
-                    icon: const Icon(Icons.upload_file),
-                    label: const Text('Import CSV…'),
+                _group('Keys', subtitle: 'On this device only', [
+                  Text('Secret fields stay empty: leave them empty to keep the saved value.', style: t.bodySmall),
+                  const SizedBox(height: 12),
+                  for (final e in _fields.entries)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _controllers[e.key],
+                              obscureText: e.value.$2,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              decoration: InputDecoration(
+                                labelText: e.value.$1,
+                                hintText: _cleared.contains(e.key)
+                                    ? 'will be removed on save'
+                                    : (e.value.$2 && _isSet[e.key] == true ? '•••••• saved' : null),
+                              ),
+                              onChanged: (_) => setState(() => _cleared.remove(e.key)),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          TextButton(
+                            onPressed: _isSet[e.key] == true && !_cleared.contains(e.key)
+                                ? () => setState(() {
+                                    _cleared.add(e.key);
+                                    _controllers[e.key]!.clear();
+                                  })
+                                : null,
+                            child: const Text('Remove'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton(onPressed: _saving ? null : _save, child: const Text('Save')),
                   ),
                 ]),
-              ),
-            for (final err in app.rankings.errors) Text(err, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            const SizedBox(height: 28),
-            Text('Offline', style: t.titleLarge),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Keep all Mendeley PDFs on this device'),
-              subtitle: const Text('After each sync, PDFs that are not here yet are downloaded, so you can read and '
-                  'listen to every paper without internet.'),
-              value: app.keepPdfsOffline,
-              onChanged: app.setKeepPdfsOffline,
+                _group('Journal rankings', [
+                  Text(
+                    'Import the AJG (ABS) and VHB-JOURQUAL lists as CSV files. They stay on this device and rate '
+                    'search results and papers.',
+                    style: t.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  for (final kind in RankingKind.values)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${kind == RankingKind.ajg ? 'AJG / ABS' : 'VHB-JOURQUAL'}: '
+                              '${(kind == RankingKind.ajg ? app.rankings.ajg : app.rankings.vhb).journals} journals',
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => _importRanking(kind),
+                            icon: const Icon(Icons.upload_file),
+                            label: const Text('Import CSV…'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final err in app.rankings.errors)
+                    Text(err, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                ]),
+                _group('Offline', [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Keep all Mendeley PDFs on this device'),
+                    subtitle: const Text(
+                      'After each sync, PDFs that are not here yet are downloaded, so you can read and '
+                      'listen to every paper without internet.',
+                    ),
+                    value: app.keepPdfsOffline,
+                    onChanged: app.setKeepPdfsOffline,
+                  ),
+                ]),
+                _group('Adding papers', [
+                  const SizedBox(height: 4),
+                  _prefField(Prefs.mendeleyFolder, 'Mendeley folder for new papers', app.mendeleyFolder),
+                  _prefField(Prefs.unpaywallEmail, 'E-mail for Unpaywall (finds free PDFs)', app.unpaywallEmail),
+                  _prefField(Prefs.libraryLink, 'Library search link ({doi} is filled in)', app.libraryLinkTemplate),
+                  Text(
+                    'The library link opens your university library for papers without a free PDF. '
+                    'If the app cannot get the PDF there, it opens your browser and picks the download up from Downloads.',
+                    style: t.bodySmall,
+                  ),
+                ]),
+              ],
             ),
-            const SizedBox(height: 28),
-            Text('Adding papers', style: t.titleLarge),
-            const SizedBox(height: 12),
-            _prefField(Prefs.mendeleyFolder, 'Mendeley folder for new papers', app.mendeleyFolder),
-            _prefField(Prefs.unpaywallEmail, 'E-mail for Unpaywall (finds free PDFs)', app.unpaywallEmail),
-            _prefField(Prefs.libraryLink, 'Library search link ({doi} is filled in)', app.libraryLinkTemplate),
-            Text('The library link opens your university library for papers without a free PDF. '
-                'Download the PDF there yourself, then use “Attach PDF” on the paper.', style: t.bodySmall),
-          ],
+          ),
         ),
       ),
     );
   }
+
+  Widget _group(String title, List<Widget> children, {String? subtitle}) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Section(
+      title: title,
+      subtitle: subtitle,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+    ),
+  );
 }

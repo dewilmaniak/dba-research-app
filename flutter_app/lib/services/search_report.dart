@@ -17,7 +17,7 @@ String _n(int v) => v.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'
 /// "Literature search log": every search with query, filters and counts, and the saved articles
 /// (landscape A4, as the desktop app made it), for the DBA methods chapter.
 Future<Uint8List> searchLogPdf(List<SearchLog> searches, {List<SavedArticle>? saved}) async {
-  final doc = pw.Document(title: 'Literature search log', author: 'DBA Research');
+  final doc = pw.Document(title: 'Literature search log', author: 'DBA Companion');
   final cell = const pw.TextStyle(fontSize: 8.5);
   final bold = pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold);
   final mono = pw.TextStyle(fontSize: 7, color: _grey, font: pw.Font.courier());
@@ -53,7 +53,7 @@ Future<Uint8List> searchLogPdf(List<SearchLog> searches, {List<SavedArticle>? sa
     pageFormat: PdfPageFormat.a4.landscape.copyWith(
         marginLeft: 15 * PdfPageFormat.mm, marginRight: 15 * PdfPageFormat.mm, marginTop: 14 * PdfPageFormat.mm, marginBottom: 16 * PdfPageFormat.mm),
     footer: (ctx) => pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-      pw.Text('DBA Research · search log', style: const pw.TextStyle(fontSize: 7.5, color: _grey)),
+      pw.Text('DBA Companion · search log', style: const pw.TextStyle(fontSize: 7.5, color: _grey)),
       pw.Text('Page ${ctx.pageNumber}', style: const pw.TextStyle(fontSize: 7.5, color: _grey)),
     ]),
     build: (ctx) => [

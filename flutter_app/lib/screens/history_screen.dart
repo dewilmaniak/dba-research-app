@@ -64,7 +64,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           final searches = app.research.searches();
           final t = Theme.of(context).textTheme;
           return Scaffold(
-            appBar: AppBar(title: Text('History (${searches.length})')),
+            appBar: AppBar(title: const Text('History'), toolbarHeight: 64),
             body: ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
               children: [
@@ -89,8 +89,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     onSelected: (v) => setState(() => _withArticles = v),
                   ),
                 ]),
+                const SizedBox(height: 14),
+                Text(
+                    searches.isEmpty
+                        ? 'No searches yet. Every Scopus search is logged here, for the method chapter.'
+                        : '${searches.length} searches, newest first. Export them as the search log for your thesis.',
+                    style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                 const SizedBox(height: 12),
-                if (searches.isEmpty) const Text('No searches yet. Every Scopus search is logged here.'),
                 for (final s in searches) _tile(s, t),
               ],
             ),
@@ -101,15 +106,24 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget _tile(SearchLog s, TextTheme t) {
     final d = s.at;
     String two(int v) => v.toString().padLeft(2, '0');
+    final sc = Theme.of(context).colorScheme;
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        title: Text(s.keywords, style: const TextStyle(fontWeight: FontWeight.w600)),
+        contentPadding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        title: Text(s.keywords, style: t.titleSmall?.copyWith(fontSize: 15, fontWeight: FontWeight.w700)),
         subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const SizedBox(height: 4),
           Text('${two(d.day)}.${two(d.month)}.${d.year} ${two(d.hour)}:${two(d.minute)} · '
               '${s.total} in Scopus · ${s.fetched} fetched · ${s.kept} after filters'),
           Text(s.filtersText),
-          SelectableText(s.query, style: t.bodySmall?.copyWith(fontFamily: 'monospace')),
+          const SizedBox(height: 6),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(color: sc.surfaceContainerLow, borderRadius: BorderRadius.circular(8)),
+            child: SelectableText(s.query, style: t.bodySmall?.copyWith(fontFamily: 'monospace', color: sc.onSurfaceVariant)),
+          ),
         ]),
         trailing: IconButton(
           tooltip: 'Delete',

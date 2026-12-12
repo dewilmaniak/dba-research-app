@@ -1,5 +1,5 @@
 name: dba_research
-description: "DBA Research: find, read and organise top-journal articles"
+description: "DBA Companion: find, read and organise top-journal articles"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -73,6 +73,7 @@ flutter:
 
   # Ranking lists to preload (ajg.csv, vhb.csv). Kept out of git, see .gitignore.
   assets:
+    - assets/brand/
     - assets/rankings/
 
   # To add assets to your application, add an assets section, like this:

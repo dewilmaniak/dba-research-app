@@ -607,7 +607,7 @@ Future<String?> _editNote(BuildContext context, {required String title, String i
       content: SizedBox(
         width: 420,
         child: TextField(controller: text, autofocus: true, minLines: 3, maxLines: 10,
-            decoration: const InputDecoration(hintText: 'Your note', border: OutlineInputBorder())),
+            decoration: const InputDecoration(hintText: 'Your note')),
       ),
       actions: [
         if (onDelete != null)
