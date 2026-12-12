@@ -11,6 +11,7 @@ import 'api/mendeley_auth.dart';
 import 'api/mendeley_client.dart';
 import 'api/mendeley_errors.dart';
 import 'api/open_access.dart';
+import 'api/openalex.dart';
 import 'api/scopus.dart';
 import 'data/annotations.dart';
 import 'data/library_db.dart';
@@ -129,6 +130,35 @@ class AppState extends ChangeNotifier {
     final key = await secrets.read(Secrets.scopusKey);
     if (key == null) throw const ScopusException('Enter your Scopus API key in Settings first.');
     return ScopusClient(apiKey: key, instToken: await secrets.read(Secrets.scopusInstToken));
+  }
+
+  /// OpenAlex, for the sources of a paper; tests put a fake in.
+  late Future<OpenAlex> Function() openAlex = () async => OpenAlex(apiKey: await secrets.read(Secrets.openAlexKey));
+
+  final _sources = <String, Future<PaperSources>>{};
+
+  /// The references of a paper and the papers citing it, found by [doi] or else by [title], with the
+  /// journal ratings. Looked up once per paper while the app runs; a failed look-up is tried again.
+  Future<PaperSources> sources({String? doi, required String title}) {
+    final key = doi?.toLowerCase().trim() ?? title.toLowerCase().trim();
+    return _sources[key] ??= _loadSources(doi, title)..catchError((Object _) {
+      _sources.remove(key);
+      return PaperSources.none;
+    });
+  }
+
+  Future<PaperSources> _loadSources(String? doi, String title) async {
+    final api = await openAlex();
+    final work = await api.find(doi: doi, title: title);
+    if (work == null) return PaperSources.none;
+    final (refs, citing) = await (api.references(work), api.citing(work)).wait;
+    for (final a in [...refs, ...citing]) {
+      final r = rankings.rate(issn: a.issn, eissn: a.eissn, journal: a.journal);
+      a
+        ..ajg = r.ajg
+        ..vhb = r.vhb;
+    }
+    return PaperSources(work: work, references: refs, citing: citing);
   }
 
   /// Download every PDF of the library after a sync, so all of it can be read offline.
@@ -515,4 +545,18 @@ class FoundPdf {
   final File file;
 
   String get fileName => file.uri.pathSegments.last;
+}
+
+/// What OpenAlex knows of a paper's sources; [work] is null when it does not know the paper.
+class PaperSources {
+  const PaperSources({this.work, this.references = const [], this.citing = const []});
+
+  static const none = PaperSources();
+
+  final OpenAlexWork? work;
+  final List<Article> references;
+  final List<Article> citing;
+
+  /// References in the paper's list that OpenAlex could not match to a work.
+  int get unmatched => (work?.references.length ?? 0) - references.length;
 }

@@ -43,6 +43,9 @@ class Article {
   String? vhb;
   double? citescore;
 
+  /// Whether the article came from Scopus (and so has a Scopus page); else it came from OpenAlex.
+  bool get inScopus => !eid.startsWith('openalex:');
+
   /// Scopus record page and the list of citing articles.
   String get scopusUrl => 'https://www.scopus.com/inward/record.uri?partnerID=HzOxMe3b&scp=$_scp&origin=inward';
   String get citedByUrl => 'https://www.scopus.com/inward/citedby.uri?partnerID=HzOxMe3b&scp=$_scp&origin=inward';

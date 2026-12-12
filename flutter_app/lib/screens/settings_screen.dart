@@ -28,6 +28,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     Secrets.mendeleyClientSecret: ('Mendeley app secret', true),
     Secrets.scopusKey: ('Scopus API key', true),
     Secrets.scopusInstToken: ('Scopus institutional token (optional)', true),
+    Secrets.openAlexKey: ('OpenAlex API key (optional, for paper sources)', true),
   };
   final _controllers = {for (final k in _fields.keys) k: TextEditingController()};
   final _isSet = <String, bool>{};

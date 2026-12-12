@@ -102,7 +102,7 @@ Map<String, dynamic> documentBody(Article a, Map<String, dynamic>? catalog) {
     'source': a.journal,
     'year': a.year,
     'authors': [for (final n in a.authors) splitAuthor(n)],
-    'identifiers': {'doi': ?a.doi, 'scopus': a.eid, 'issn': ?a.issn},
+    'identifiers': {'doi': ?a.doi, if (a.inScopus) 'scopus': a.eid, 'issn': ?a.issn},
     'tags': [if (a.ajg != null) 'AJG ${a.ajg}', if (a.vhb != null) 'VHB ${a.vhb}', 'dba-research-app'],
   };
   if (catalog != null) {

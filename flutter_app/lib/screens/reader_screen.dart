@@ -9,6 +9,7 @@ import '../data/pdf_positions.dart';
 import '../services/article.dart';
 import '../services/highlight_text.dart';
 import '../services/speaker.dart';
+import 'sources_panel.dart';
 
 /// Reads a PDF from the device, with "listen" in the top bar. While the paper is read aloud, the
 /// sentence being read is marked in the PDF and the page follows it.
@@ -47,6 +48,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
   final _origins = <int, PageOrigin>{};
   HighlightColor _colour = highlightColors.first;
   bool _hasSelection = false;
+
+  // the sources panel beside the PDF (on a wide window; a narrow one opens it as a page of its own)
+  late bool _sourcesOpen = _app?.prefs.getBool(_sourcesPref) ?? false;
+  static const _sourcesPref = 'reader_sources_open';
+  static const _sourcesWidth = 430.0;
+  static const _wideEnough = 980.0;
 
   Speaker get _speaker => widget.speaker;
   AppState? get _app => widget.app;
@@ -552,11 +559,53 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
+  SourcePaper get _sourcePaper => (title: widget.paper.title, doi: widget.paper.doi);
+
+  void _toggleSources() {
+    final app = _app;
+    if (app == null) return;
+    if (MediaQuery.sizeOf(context).width < _wideEnough) {
+      Navigator.of(context).push(MaterialPageRoute(
+        builder: (context) => Scaffold(
+          body: SafeArea(
+            child: SourcesPanel(app: app, paper: _sourcePaper, onClose: () => Navigator.of(context).pop()),
+          ),
+        ),
+      ));
+      return;
+    }
+    setState(() => _sourcesOpen = !_sourcesOpen);
+    app.prefs.setBool(_sourcesPref, _sourcesOpen);
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final app = _app;
+    final side = app != null && _sourcesOpen && MediaQuery.sizeOf(context).width >= _wideEnough;
+    final reader = Stack(children: [
+      Positioned.fill(child: _viewer()),
+      // with a mouse pdfrx shows its menu only on a right click: the colours show here as soon as
+      // text is selected
+      if (_annotating && _hasSelection)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 24,
+          child: Center(child: _selectionBar()),
+        ),
+    ]);
+    return Scaffold(
         appBar: AppBar(
           title: Text(widget.paper.title, maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: [
+            if (app != null)
+              IconButton(
+                tooltip: side ? 'Hide the sources' : 'Sources: references and citing papers',
+                isSelected: side,
+                icon: const Icon(Icons.account_tree_outlined),
+                selectedIcon: const Icon(Icons.account_tree),
+                onPressed: _toggleSources,
+              ),
             if (_annotating)
               IconButton(
                 tooltip: 'Highlights and notes',
@@ -592,19 +641,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
           ],
         ),
-        body: Stack(children: [
-          Positioned.fill(child: _viewer()),
-          // with a mouse pdfrx shows its menu only on a right click: the colours show here as soon as
-          // text is selected
-          if (_annotating && _hasSelection)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 24,
-              child: Center(child: _selectionBar()),
-            ),
-        ]),
+        body: side
+            ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(child: reader),
+                const VerticalDivider(width: 1),
+                SizedBox(
+                  width: _sourcesWidth,
+                  child: SourcesPanel(app: app, paper: _sourcePaper, onClose: _toggleSources),
+                ),
+              ])
+            : reader,
       );
+  }
 
   Widget _selectionBar() => Material(
         elevation: 6,

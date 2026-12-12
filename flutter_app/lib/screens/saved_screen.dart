@@ -140,7 +140,7 @@ class _SavedScreenState extends State<SavedScreen> {
   }
 
   void _read(SavedArticle a) => Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => ReaderScreen(speaker: app.speaker, paper: _asPaper(a), path: a.pdfPath!),
+        builder: (_) => ReaderScreen(speaker: app.speaker, paper: _asPaper(a), path: a.pdfPath!, app: app),
       ));
 
   Future<void> _listen(SavedArticle a) async {
