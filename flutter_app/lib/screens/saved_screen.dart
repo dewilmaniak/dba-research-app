@@ -13,6 +13,7 @@ import '../data/research_db.dart';
 import '../services/pdf_inbox.dart';
 import '../services/article.dart';
 import '../services/speaker.dart';
+import 'library_pdf_screen.dart';
 import 'reader_screen.dart';
 
 /// The shortlist from searches (the desktop app's "Library" tab): get the PDF, read, listen,
@@ -69,11 +70,29 @@ class _SavedScreenState extends State<SavedScreen> {
           return;
         }
         final link = libraryLink(app.libraryLinkTemplate, a.doi);
+        if (link != null && canGetPdfInApp) {
+          await _fromLibrary(a, link);
+          return;
+        }
         if (link != null) await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
         _snack(canWatchDownloads
             ? 'No free PDF. Download it in the library page that opened; the app finds it in Downloads.'
             : 'No free PDF. Download it in the library page, then use “Attach PDF…”.');
       });
+
+  /// One article: the library page in the app; the PDF found there is kept for the article.
+  Future<void> _fromLibrary(SavedArticle a, String link) async {
+    final r = await getPdfFromLibrary(context, url: Uri.parse(link), title: a.title);
+    if (!mounted) return;
+    if (r?.pdf != null) {
+      await app.storeSavedPdf(a, r!.pdf!);
+      _snack('PDF from the library saved.');
+    } else if (r?.openedInBrowser == true) {
+      _snack(canWatchDownloads
+          ? 'Opened in your browser. Download the PDF there; the app finds it in Downloads.'
+          : 'Opened in your browser. Download the PDF there, then use “Attach PDF…”.');
+    }
+  }
 
   Future<void> _attach(SavedArticle a) async {
     final picked = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['pdf']);
@@ -293,8 +312,11 @@ class _SavedScreenState extends State<SavedScreen> {
                     label: const Text('Get PDF')),
               if (a.status == SavedStatus.awaitingPdf) ...[
                 if (link != null)
-                  btn('Library', Icons.local_library_outlined,
-                      () => launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication)),
+                  canGetPdfInApp
+                      ? btn('Get PDF from library', Icons.local_library_outlined,
+                          () => _run(a.eid, () => _fromLibrary(a, link)))
+                      : btn('Library', Icons.local_library_outlined,
+                          () => launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication)),
                 btn('Stop waiting', Icons.close, () => app.cancelWaiting(a)),
               ],
               btn('Attach PDF…', Icons.upload_file, () => _attach(a)),
