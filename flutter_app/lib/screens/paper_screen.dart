@@ -9,6 +9,7 @@ import '../data/annotations.dart';
 import '../data/library_db.dart';
 import '../services/article.dart';
 import '../services/speaker.dart';
+import 'library_pdf_screen.dart';
 import 'reader_screen.dart';
 
 /// Details of one paper: abstract, ratings, tags, DOI, its PDFs and reading aloud.
@@ -82,13 +83,27 @@ class _PaperScreenState extends State<PaperScreen> {
   Future<void> _attach() async {
     final picked = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['pdf']);
     if (picked == null) return;
-    final bytes = await picked.readAsBytes();
+    await _upload(await picked.readAsBytes(), 'PDF uploaded to Mendeley.');
+  }
+
+  /// One article: the library page in the app, the PDF found there goes to Mendeley.
+  Future<void> _fromLibrary(String link) async {
+    final r = await getPdfFromLibrary(context, url: Uri.parse(link), title: _paper.title);
+    if (r == null || !mounted) return;
+    if (r.pdf != null) {
+      await _upload(r.pdf!, 'PDF from the library uploaded to Mendeley.');
+    } else if (r.openedInBrowser) {
+      _snack('Opened in your browser. Download the PDF there, then use “Attach PDF…”.');
+    }
+  }
+
+  Future<void> _upload(List<int> bytes, String done) async {
     setState(() => _busy = 'attach');
     try {
       await app.attachPdf(_paper, bytes);
       final updated = app.library.papers().where((x) => x.id == _paper.id).firstOrNull;
       if (updated != null) _paper = updated;
-      _snack('PDF uploaded to Mendeley.');
+      _snack(done);
     } on MendeleyException catch (e) {
       _snack(e.message);
     } finally {
@@ -202,11 +217,17 @@ class _PaperScreenState extends State<PaperScreen> {
                   label: const Text('Attach PDF…'),
                 ),
               if (p.files.isEmpty && link != null)
-                OutlinedButton.icon(
-                  onPressed: () => launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication),
-                  icon: const Icon(Icons.local_library_outlined),
-                  label: const Text('Library'),
-                ),
+                canGetPdfInApp
+                    ? FilledButton.icon(
+                        onPressed: _busy == null ? () => _fromLibrary(link) : null,
+                        icon: const Icon(Icons.local_library),
+                        label: const Text('Get PDF from library'),
+                      )
+                    : OutlinedButton.icon(
+                        onPressed: () => launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication),
+                        icon: const Icon(Icons.local_library_outlined),
+                        label: const Text('Library'),
+                      ),
               if (p.doi != null)
                 OutlinedButton.icon(
                   onPressed: () => launchUrl(Uri.parse('https://doi.org/${p.doi}'), mode: LaunchMode.externalApplication),
