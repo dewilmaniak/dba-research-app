@@ -8,6 +8,7 @@ import '../app_state.dart';
 import '../data/annotations.dart';
 import '../data/library_db.dart';
 import '../services/article.dart';
+import '../services/highlight_text.dart';
 import '../services/speaker.dart';
 import 'library_pdf_screen.dart';
 import 'reader_screen.dart';
@@ -56,6 +57,28 @@ class _PaperScreenState extends State<PaperScreen> {
     var chapters = const <Chapter>[];
     if (what == ListenWhat.abstract) {
       text = '${p.title}. ${p.abstract ?? ''}';
+    } else if (what == ListenWhat.highlights) {
+      setState(() => _busy = 'listen');
+      try {
+        final file = await app.library.ensurePdf(app.client, p.files.first);
+        final hash = p.files.first.filehash;
+        final article = await highlightsArticle(file.path,
+            app.annotations(p.id).where((a) => a.filehash == null || hash == null || a.filehash == hash));
+        text = article.text;
+        chapters = article.chapters;
+      } on MendeleyException catch (e) {
+        _snack(e.message);
+        return;
+      } catch (_) {
+        _snack('Could not read the highlights of this PDF.');
+        return;
+      } finally {
+        if (mounted) setState(() => _busy = null);
+      }
+      if (text.isEmpty) {
+        _snack('The highlights have no readable text (the PDF may be a scan).');
+        return;
+      }
     } else {
       setState(() => _busy = 'listen');
       try {
@@ -241,6 +264,8 @@ class _PaperScreenState extends State<PaperScreen> {
             Wrap(spacing: 8, runSpacing: 8, children: [
               _listenButton(ListenWhat.abstract, 'Abstract', enabled: p.abstract?.trim().isNotEmpty == true),
               _listenButton(ListenWhat.article, 'Whole article', enabled: p.files.isNotEmpty),
+              if (p.files.isNotEmpty && app.annotations(p.id).any((a) => a.type == AnnotationType.highlight))
+                _listenButton(ListenWhat.highlights, 'Only highlights', enabled: true),
             ]),
             Text('Read aloud by this device’s own voice; works offline. The reference list is skipped.',
                 style: t.bodySmall),
@@ -277,7 +302,7 @@ class _PaperScreenState extends State<PaperScreen> {
 
   Widget _listenButton(ListenWhat what, String label, {required bool enabled}) {
     final active = app.speaker.isPlaying(_paper.id, what);
-    final loading = what == ListenWhat.article && _busy == 'listen';
+    final loading = what != ListenWhat.abstract && _busy == 'listen';
     return OutlinedButton.icon(
       onPressed: enabled && (_busy == null || active) ? () => _listen(what) : null,
       icon: loading

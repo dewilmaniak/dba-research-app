@@ -46,7 +46,11 @@ class _ListenBarState extends State<ListenBar> {
           final chapter = s.chapterOf(at);
           final percent = s.pieces.isEmpty ? 0 : (100 * at / s.pieces.length).round();
           final where = [
-            s.what == ListenWhat.abstract ? 'Abstract' : chapter >= 0 ? s.chapters[chapter].title : 'Whole article',
+            switch (s.what) {
+              ListenWhat.abstract => 'Abstract',
+              ListenWhat.highlights => chapter >= 0 ? 'Highlights · ${s.chapters[chapter].title}' : 'Highlights',
+              ListenWhat.article => chapter >= 0 ? s.chapters[chapter].title : 'Whole article',
+            },
             '$percent%',
             if (_drag == null && s.preparing) 'preparing voice…',
           ].join(' · ');

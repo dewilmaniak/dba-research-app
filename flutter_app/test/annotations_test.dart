@@ -5,7 +5,7 @@ import 'package:dba_research/api/mendeley_client.dart';
 import 'package:dba_research/api/mendeley_errors.dart';
 import 'package:dba_research/data/annotations.dart';
 import 'package:dba_research/data/library_db.dart';
-import 'package:dba_research/screens/reader_screen.dart';
+import 'package:dba_research/data/pdf_positions.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:sqlite3/sqlite3.dart';

@@ -5,7 +5,9 @@ import 'package:pdfrx/pdfrx.dart';
 import '../app_state.dart';
 import '../data/annotations.dart';
 import '../data/library_db.dart';
+import '../data/pdf_positions.dart';
 import '../services/article.dart';
+import '../services/highlight_text.dart';
 import '../services/speaker.dart';
 
 /// Reads a PDF from the device, with "listen" in the top bar. While the paper is read aloud, the
@@ -49,7 +51,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool get _annotating => widget.app != null && widget.file != null;
 
   bool get _following =>
-      _speaker.paperId == widget.paper.id && _speaker.what == ListenWhat.article && _speaker.state != ListenState.idle;
+      _speaker.paperId == widget.paper.id && _speaker.what != ListenWhat.abstract && _speaker.state != ListenState.idle;
+
+  bool get _hasHighlights => _notes.any((a) => a.type == AnnotationType.highlight);
 
   @override
   void initState() {
@@ -90,8 +94,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   // --- reading aloud ---
 
+  Future<void> _listenHighlights() async {
+    final article = await highlightsArticle(widget.path, _notes);
+    if (article.text.isEmpty) {
+      _snack('The highlights have no readable text (the PDF may be a scan).');
+      return;
+    }
+    await _speaker.play(
+        id: widget.paper.id,
+        title: widget.paper.title,
+        what: ListenWhat.highlights,
+        text: article.text,
+        chapters: article.chapters);
+  }
+
   Future<void> _listen() async {
-    if (_speaker.isPlaying(widget.paper.id, ListenWhat.article)) return _speaker.stop();
     final article = await readArticle(widget.path);
     if (article.text.length < 200) {
       _snack('This PDF has no readable text (it may be a scan).');
@@ -358,25 +375,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   /// The words under a highlight (Mendeley keeps no text with it).
-  Future<String> _quote(Annotation a) async {
-    final doc = await _textDoc;
-    final out = <String>[];
-    for (final b in a.boxes) {
-      if (b.page < 1 || b.page > doc.pages.length) continue;
-      final t = await doc.pages[b.page - 1].loadText();
-      if (t == null) continue;
-      final (l, top, r, bottom) = _origin(b.page).fromMendeley(b);
-      out.add(textInRect(t.fullText, t.charRects, l, top, r, bottom));
-    }
-    return out.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-  }
+  Future<String> _quote(Annotation a) async => highlightQuote(await _textDoc, a);
 
   Future<void> _showList() async {
-    final items = [..._notes]..sort((a, b) {
-        final p = a.page.compareTo(b.page);
-        if (p != 0) return p;
-        return (b.boxes.firstOrNull?.top ?? 0).compareTo(a.boxes.firstOrNull?.top ?? 0);
-      });
+    final items = inReadingOrder(_notes);
     final quotes = {for (final a in items) if (a.type == AnnotationType.highlight) a.id: await _quote(a)};
     if (!mounted) return;
     await showModalBottomSheet<void>(
@@ -480,11 +482,23 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ListenableBuilder(
               listenable: _speaker,
               builder: (context, _) {
-                final active = _speaker.isPlaying(widget.paper.id, ListenWhat.article);
-                return IconButton(
-                  tooltip: active ? 'Stop reading aloud' : 'Read aloud',
-                  icon: Icon(active ? Icons.stop_circle_outlined : Icons.headphones),
-                  onPressed: _listen,
+                final active = _speaker.isPlaying(widget.paper.id, ListenWhat.article) ||
+                    _speaker.isPlaying(widget.paper.id, ListenWhat.highlights);
+                if (active) {
+                  return IconButton(
+                      tooltip: 'Stop reading aloud', icon: const Icon(Icons.stop_circle_outlined), onPressed: _speaker.stop);
+                }
+                if (!_hasHighlights) {
+                  return IconButton(tooltip: 'Read aloud', icon: const Icon(Icons.headphones), onPressed: _listen);
+                }
+                return PopupMenuButton<ListenWhat>(
+                  tooltip: 'Read aloud',
+                  icon: const Icon(Icons.headphones),
+                  onSelected: (w) => w == ListenWhat.highlights ? _listenHighlights() : _listen(),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: ListenWhat.article, child: Text('Read the whole article')),
+                    PopupMenuItem(value: ListenWhat.highlights, child: Text('Read only the highlights')),
+                  ],
                 );
               },
             ),
@@ -609,50 +623,6 @@ Future<String?> _editNote(BuildContext context, {required String title, String i
       ],
     ),
   ).whenComplete(text.dispose);
-}
-
-/// Where a page's visible area starts in the page's own coordinates (see [PageOrigin]).
-///
-/// pdfrx measures text and taps from the lower-left corner of the page's bounding box (the crop box
-/// within the media box) and keeps that corner on its PDFium page as `bbLeft` / `bbBottom`.
-PageOrigin pageOrigin(PdfPage page) {
-  try {
-    final p = page as dynamic;
-    return PageOrigin((p.bbLeft as num).toDouble(), (p.bbBottom as num).toDouble());
-  } catch (_) {
-    return PageOrigin.zero;
-  }
-}
-
-/// Characters of a page as one rectangle per line (left, top, right, bottom; y up).
-List<PdfRect> mergeLines(List<PdfRect> chars) {
-  final out = <PdfRect>[];
-  for (final r in chars) {
-    if (r.width <= 0 && r.height <= 0) continue; // spaces and line breaks PDFium adds
-    final last = out.lastOrNull;
-    if (last != null && r.bottom < last.top && r.top > last.bottom && r.left >= last.left - 2) {
-      out[out.length - 1] = last.merge(r);
-    } else {
-      out.add(r);
-    }
-  }
-  return out;
-}
-
-/// The characters of a page whose centre lies inside the rectangle (y up).
-String textInRect(String text, List<PdfRect> rects, double left, double top, double right, double bottom) {
-  final hi = top > bottom ? top : bottom, lo = top > bottom ? bottom : top;
-  final out = StringBuffer();
-  for (var i = 0; i < text.length && i < rects.length; i++) {
-    final r = rects[i];
-    final cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
-    if (cx >= left && cx <= right && cy >= lo && cy <= hi) {
-      out.write(text[i]);
-    } else if (out.isNotEmpty && (text[i] == ' ' || text[i] == '\n' || text[i] == '\r')) {
-      out.write(' ');
-    }
-  }
-  return out.toString().trim();
 }
 
 /// The text of a page with only letters and digits, lower case, to find a sentence in it whatever

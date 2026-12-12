@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dba_research/data/annotations.dart';
-import 'package:dba_research/screens/reader_screen.dart';
+import 'package:dba_research/data/pdf_positions.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';

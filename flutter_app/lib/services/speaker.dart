@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'article.dart';
 import 'neural_voice.dart';
 
-enum ListenWhat { abstract, article }
+enum ListenWhat { abstract, article, highlights }
 
 enum ListenState { idle, playing, paused }
 
