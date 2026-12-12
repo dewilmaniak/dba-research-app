@@ -271,6 +271,13 @@ class AppState extends ChangeNotifier {
     _changed();
   }
 
+  /// The PDF of a Mendeley paper was opened: marks it as read, unless it already is (as Mendeley
+  /// does). Never marks it unread.
+  void markOpened(String id) {
+    final p = library.paper(id);
+    if (p != null && !p.read) updatePaper(id, {'read': true});
+  }
+
   void updatePaper(String id, Map<String, dynamic> patch) {
     library.updateDocument(id, patch);
     _changed();

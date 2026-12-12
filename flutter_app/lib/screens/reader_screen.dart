@@ -650,6 +650,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
             onViewerReady: (_, _) {
               _viewerReady = true;
+              _app?.markOpened(widget.paper.id); // opened: counts as read
               _shown = null;
               _onSpeaker(); // already reading this paper: mark where it is
             },
