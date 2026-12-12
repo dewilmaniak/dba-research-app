@@ -173,6 +173,17 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// A quiet sync when the last one is older than [age] (and then the missing PDFs are fetched).
+  Future<void> syncIfOlderThan(Duration age) async {
+    if (!signedIn || syncing) return;
+    final last = library.lastSync;
+    if (last != null && DateTime.now().difference(last) < age) {
+      if (keepPdfsOffline) unawaited(downloadMissingPdfs());
+      return;
+    }
+    await _quietSync();
+  }
+
   Future<SyncResult> sync() async {
     if (_running != null) {
       // one at a time; a change made meanwhile is sent by one more round
@@ -260,6 +271,8 @@ class AppState extends ChangeNotifier {
 
   Future<void> signOut() async {
     _syncTimer?.cancel();
+    _wanted.clear();
+    _wantedTimer?.cancel();
     await speaker.stop();
     await auth.signOut();
     library.clear(); // the local copy belongs to the account that signed out
@@ -308,6 +321,70 @@ class AppState extends ChangeNotifier {
     if (!isPdf(bytes)) throw const MendeleyException('That file is not a PDF.');
     final first = ((paper.doc['authors'] as List?)?.firstOrNull as Map?)?['last_name'] as String?;
     await client.attachFile(paper.id, bytes, pdfFileName(firstAuthor: first, year: paper.year, title: paper.title));
+    await _quietSync();
+  }
+
+  // ---- a PDF downloaded by hand in the browser, for a Mendeley paper ----
+
+  /// Mendeley papers whose PDF the person is downloading in their browser, with since when.
+  final _wanted = <String, DateTime>{};
+  final _offered = <String>{}; // Downloads files already offered, not offered again
+  Timer? _wantedTimer;
+  var _looking = false;
+
+  /// PDFs found in Downloads that wait for the person to say yes; [HomeShell] asks.
+  final foundPdfs = ValueNotifier<List<FoundPdf>>(const []);
+
+  /// How long the app looks in Downloads after the browser opened.
+  static const wantedFor = Duration(minutes: 20);
+
+  /// The browser is open on [paper]'s publisher: look in Downloads every 5 s for its PDF.
+  void awaitPdfInDownloads(Paper paper) {
+    if (!canWatchDownloads) return;
+    _wanted[paper.id] = DateTime.now();
+    _wantedTimer ??= Timer.periodic(const Duration(seconds: 5), (_) => lookInDownloads());
+  }
+
+  bool isAwaitingPdf(String paperId) => _wanted.containsKey(paperId);
+
+  Future<void> lookInDownloads() async {
+    if (_looking) return;
+    _looking = true;
+    try {
+      final now = DateTime.now();
+      _wanted.removeWhere((id, since) => now.difference(since) > wantedFor || library.paper(id) == null);
+      if (_wanted.isEmpty) {
+        _wantedTimer?.cancel();
+        _wantedTimer = null;
+        return;
+      }
+      final papers = [for (final id in _wanted.keys) library.paper(id)!];
+      final since = _wanted.values.reduce((a, b) => a.isBefore(b) ? a : b);
+      final found = await findDownloadedFor(papers,
+          since: since, title: (p) => p.title, doi: (p) => p.doi, skip: _offered);
+      if (found.isEmpty) return;
+      for (final (paper, file) in found) {
+        _offered.add(file.path);
+        _wanted.remove(paper.id);
+      }
+      foundPdfs.value = [...foundPdfs.value, for (final (paper, file) in found) FoundPdf(paper, file)];
+    } finally {
+      _looking = false;
+    }
+  }
+
+  /// The person answered for [found]: attach it to the paper in Mendeley, or leave it.
+  Future<void> answerFoundPdf(FoundPdf found, {required bool attach}) async {
+    foundPdfs.value = [...foundPdfs.value]..remove(found);
+    if (attach) await attachPdf(found.paper, await found.file.readAsBytes());
+  }
+
+  /// Puts [bytes] in place of the paper's PDF(s) in Mendeley (see [LibraryDb.replacePdf]).
+  Future<void> replacePdf(Paper paper, List<int> bytes) async {
+    if (!isPdf(bytes)) throw const MendeleyException('That file is not a PDF.');
+    final first = ((paper.doc['authors'] as List?)?.firstOrNull as Map?)?['last_name'] as String?;
+    await library.replacePdf(
+        client, paper, bytes, pdfFileName(firstAuthor: first, year: paper.year, title: paper.title));
     await _quietSync();
   }
 
@@ -414,4 +491,14 @@ class AppState extends ChangeNotifier {
     await _quietSync();
     return uploaded;
   }
+}
+
+/// A PDF in Downloads that looks like [paper]'s.
+class FoundPdf {
+  const FoundPdf(this.paper, this.file);
+
+  final Paper paper;
+  final File file;
+
+  String get fileName => file.uri.pathSegments.last;
 }

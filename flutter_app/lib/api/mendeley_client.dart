@@ -143,6 +143,9 @@ class MendeleyClient {
     return (jsonDecode(r.body) as Map).cast<String, dynamic>();
   }
 
+  /// Removes a PDF from its paper in Mendeley.
+  Future<void> deleteFile(String fileId) => _send('DELETE', '/files/$fileId');
+
   Future<void> attachFile(String documentId, List<int> pdf, String fileName) => _send('POST', '/files',
       headers: {
         'Content-Type': 'application/pdf',

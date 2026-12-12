@@ -21,10 +21,27 @@ typedef LibraryPdfResult = ({Uint8List? pdf, bool openedInBrowser});
 /// paper needs no sign-in). The app then follows the link resolver to the publisher, finds the PDF
 /// link and loads it. A PDF the person opens or downloads there is caught the same way.
 /// One article per click, a handful of steps at most: no loops over many papers, no retries.
-Future<LibraryPdfResult?> getPdfFromLibrary(BuildContext context, {required Uri url, required String title}) =>
-    Navigator.of(context).push<LibraryPdfResult>(
-      MaterialPageRoute(fullscreenDialog: true, builder: (_) => LibraryPdfScreen(url: url, title: title)),
-    );
+/// Publishers whose "are you a person" check never lets an in-app web view through (seen with
+/// Wiley and Sage): their articles go straight to the normal browser, by DOI prefix.
+const browserOnlyDoiPrefixes = {
+  '10.1002/', // Wiley
+  '10.1111/', // Wiley (Blackwell)
+  '10.1177/', // Sage
+};
+
+bool opensInBrowserOnly(String? doi) =>
+    doi != null && browserOnlyDoiPrefixes.any((p) => doi.toLowerCase().trim().startsWith(p));
+
+Future<LibraryPdfResult?> getPdfFromLibrary(BuildContext context,
+    {required Uri url, required String title, String? doi}) async {
+  if (opensInBrowserOnly(doi)) {
+    await launchUrl(url, mode: LaunchMode.externalApplication);
+    return (pdf: null, openedInBrowser: true);
+  }
+  return Navigator.of(context).push<LibraryPdfResult>(
+    MaterialPageRoute(fullscreenDialog: true, builder: (_) => LibraryPdfScreen(url: url, title: title)),
+  );
+}
 
 class LibraryPdfScreen extends StatefulWidget {
   const LibraryPdfScreen({super.key, required this.url, required this.title});

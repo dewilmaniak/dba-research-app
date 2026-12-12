@@ -52,6 +52,12 @@ class FakeMendeley extends http.BaseClient {
   /// Document patches received.
   final documentPatches = <String, List<Map<String, dynamic>>>{};
 
+  /// The PDFs this Mendeley has, as the files list gives them.
+  final files = <Map<String, dynamic>>[
+    {'id': 'file1', 'document_id': 'd1', 'file_name': 'teece.pdf', 'filehash': 'abc123',
+     'size': pdfBytes.length, 'created': '2026-01-01T00:00:00Z'},
+  ];
+
   /// Someone changes a note in Mendeley itself.
   void editElsewhere(String id, String text) =>
       annotations[id] = {...annotations[id]!, 'text': text, 'last_modified': 'elsewhere-${_next++}'};
@@ -104,6 +110,11 @@ class FakeMendeley extends http.BaseClient {
       return written(json({...docs.firstWhere((d) => d['id'] == id), ...body()}));
     }
 
+    if (u.path.startsWith('/files/') && request.method == 'DELETE') {
+      final before = files.length;
+      files.removeWhere((f) => f['id'] == u.pathSegments.last);
+      return http.StreamedResponse(const Stream.empty(), files.length < before ? 204 : 404);
+    }
     if (u.host == 's3.example.com') return http.StreamedResponse(Stream.value(storedPdf), 200);
     switch (u.path) {
       case '/oauth/token':
@@ -123,10 +134,15 @@ class FakeMendeley extends http.BaseClient {
       case '/folders/f-sub/documents':
         return json([{'id': 'd1'}, {'id': 'd2'}]);
       case '/files':
-        return json([
-          {'id': 'file1', 'document_id': 'd1', 'file_name': 'teece.pdf', 'filehash': 'abc123',
-           'size': storedPdf.length, 'created': '2026-01-01T00:00:00Z'},
-        ]);
+        if (request.method == 'POST') {
+          final doc = RegExp(r'/documents/([^>]+)>').firstMatch(request.headers['Link'] ?? '')![1]!;
+          final name = RegExp(r'filename="([^"]*)"').firstMatch(request.headers['Content-Disposition'] ?? '')![1]!;
+          final made = {'id': 'upload${_next++}', 'document_id': doc, 'file_name': name,
+              'filehash': 'h${_next++}', 'size': (request as http.Request).bodyBytes.length, 'created': '2026-12-12T00:00:00Z'};
+          files.add(made);
+          return json(made, status: 201);
+        }
+        return json(files);
       case '/files/file1':
         return http.StreamedResponse(const Stream.empty(), 303,
             headers: {'location': 'https://s3.example.com/bucket/file1?sig=x'}, isRedirect: true);

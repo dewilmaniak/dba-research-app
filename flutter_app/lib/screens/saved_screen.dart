@@ -82,7 +82,7 @@ class _SavedScreenState extends State<SavedScreen> {
 
   /// One article: the library page in the app; the PDF found there is kept for the article.
   Future<void> _fromLibrary(SavedArticle a, String link) async {
-    final r = await getPdfFromLibrary(context, url: Uri.parse(link), title: a.title);
+    final r = await getPdfFromLibrary(context, url: Uri.parse(link), title: a.title, doi: a.doi);
     if (!mounted) return;
     if (r?.pdf != null) {
       await app.storeSavedPdf(a, r!.pdf!);

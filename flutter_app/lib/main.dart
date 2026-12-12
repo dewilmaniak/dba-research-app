@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'api/mendeley_errors.dart';
 import 'app_state.dart';
 import 'screens/history_screen.dart';
 import 'screens/library_screen.dart';
@@ -48,6 +51,61 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   var _tab = 0;
+  var _asking = false;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.app.foundPdfs.addListener(_askAboutFound);
+    // back from the background (a phone app is rarely started anew): bring the library and its
+    // PDFs up to date, so they are there offline later
+    _lifecycle = AppLifecycleListener(onResume: () {
+      widget.app.syncIfOlderThan(const Duration(minutes: 5));
+      widget.app.lookInDownloads();
+    });
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    widget.app.foundPdfs.removeListener(_askAboutFound);
+    super.dispose();
+  }
+
+  /// A PDF the person downloaded in the browser was found in Downloads: attach it to the paper in
+  /// Mendeley only when they say so.
+  Future<void> _askAboutFound() async {
+    if (_asking || !mounted) return;
+    final found = widget.app.foundPdfs.value.firstOrNull;
+    if (found == null) return;
+    _asking = true;
+    try {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.picture_as_pdf_outlined),
+          title: const Text('PDF found in Downloads'),
+          content: Text('Attach “${found.fileName}” to\n“${found.paper.title}” in Mendeley?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Attach')),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      try {
+        await widget.app.answerFoundPdf(found, attach: yes == true);
+        if (yes == true) messenger?.showSnackBar(const SnackBar(content: Text('PDF attached in Mendeley.')));
+      } on MendeleyException catch (e) {
+        messenger?.showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      _asking = false;
+    }
+    if (mounted) unawaited(_askAboutFound()); // the next one, if more were found
+  }
 
   static const _destinations = [
     (Icons.travel_explore_outlined, Icons.travel_explore, 'Search'),

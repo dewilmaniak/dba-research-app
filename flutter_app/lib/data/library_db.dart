@@ -292,6 +292,23 @@ class LibraryDb {
     return part.rename(file.path);
   }
 
+  /// Puts [bytes] in place of [paper]'s PDF(s) in Mendeley: the new one is uploaded first, so
+  /// the paper is never left without one, then the old ones are removed there and on this
+  /// device. Highlights stay with the old file in Mendeley but no longer show.
+  Future<void> replacePdf(MendeleyClient client, Paper paper, List<int> bytes, String fileName) async {
+    final old = [...paper.files];
+    await client.attachFile(paper.id, bytes, fileName);
+    for (final f in old) {
+      try {
+        await client.deleteFile(f.id);
+      } on MendeleyException catch (e) {
+        if (e.status != 404) rethrow; // already gone
+      }
+      final local = pdfFile(f);
+      if (local.existsSync()) local.deleteSync();
+    }
+  }
+
   // --- highlights and notes ---
 
   List<Annotation> annotations(String documentId) => [

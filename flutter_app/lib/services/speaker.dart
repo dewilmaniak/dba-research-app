@@ -40,6 +40,7 @@ class Speaker extends ChangeNotifier {
   String? neuralError;
 
   final _ahead = <int, Future<String>>{}; // piece → WAV file being made or made
+  final _madeAt = <int, double>{}; // piece → the speed its WAV is made at
   Completer<void>? _pieceDone;
   bool _audioStarted = false; // the current piece is playing (or paused) in the audio player
   int _stalls = 0; // pauses between pieces because the voice could not keep up
@@ -55,6 +56,14 @@ class Speaker extends ChangeNotifier {
   List<ListenChapter> chapters = const [];
   double speed = 1.0;
   int _run = 0; // a new run stops the loop of the previous one
+
+  /// The speed the WAV now in the player was made at (the natural voice bakes it in).
+  double _pieceSpeed = 1.0;
+
+  /// The device's voice: where in piece [index] it reads from, and the word it has reached, so
+  /// a speed change or a pause goes on at that word instead of at the start of the sentence.
+  int _from = 0;
+  int _wordAt = 0;
   bool _ready = false;
 
   double get progress => pieces.isEmpty ? 0 : index / pieces.length;
@@ -63,6 +72,7 @@ class Speaker extends ChangeNotifier {
     if (_ready) return;
     _ready = true;
     await _tts.awaitSpeakCompletion(true);
+    _tts.setProgressHandler((text, start, end, word) => _wordAt = _from + start);
     speed = (await SharedPreferences.getInstance()).getDouble('listen_speed') ?? 1.0;
   }
 
@@ -85,6 +95,7 @@ class Speaker extends ChangeNotifier {
     this.title = title;
     this.what = what;
     _split(text, chapters);
+    _from = _wordAt = 0;
     final saved = (await SharedPreferences.getInstance()).getInt(_key) ?? 0;
     index = saved < pieces.length ? saved : 0;
     final language = guessLanguage(text);
@@ -169,9 +180,15 @@ class Speaker extends ChangeNotifier {
           continue;
         }
       } else {
-        await _tts.speak(pieces[index]);
+        final piece = pieces[index];
+        _from = _wordAt = _from.clamp(0, piece.length);
+        await _tts.speak(piece.substring(_from));
       }
-      if (run != _run || state != ListenState.playing) return; // paused, stopped or replaced
+      if (run != _run || state != ListenState.playing) {
+        if (neural == null) _from = _wordAt; // paused or sped up: go on at this word
+        return;
+      }
+      _from = _wordAt = 0;
       index++;
       await (await SharedPreferences.getInstance()).setInt(_key, index);
       notifyListeners();
@@ -192,8 +209,9 @@ class Speaker extends ChangeNotifier {
       return;
     }
     _run++;
+    _from = _wordAt;
     notifyListeners();
-    await _tts.stop(); // not every platform can pause: the current piece is read again on resume
+    await _tts.stop(); // not every platform can pause: on resume it goes on at the word it reached
   }
 
   Future<void> resume() async {
@@ -201,6 +219,7 @@ class Speaker extends ChangeNotifier {
     state = ListenState.playing;
     notifyListeners();
     if (neural != null && _audioStarted) {
+      await _player!.setPlaybackRate(speed / _pieceSpeed);
       await _player!.resume();
       return;
     }
@@ -224,6 +243,7 @@ class Speaker extends ChangeNotifier {
   Future<void> seek(int to) async {
     if (pieces.isEmpty) return;
     index = to.clamp(0, pieces.length - 1);
+    _from = _wordAt = 0;
     _clearAhead(); // sentences made ahead of the old position: the voice goes straight to the new one
     await (await SharedPreferences.getInstance()).setInt(_key, index);
     if (state == ListenState.playing || (state == ListenState.paused && _audioStarted)) {
@@ -242,12 +262,21 @@ class Speaker extends ChangeNotifier {
     speed = s;
     await (await SharedPreferences.getInstance()).setDouble('listen_speed', s);
     await _applySpeed();
+    if (neural != null && _audioStarted) {
+      // the natural voice: the sentence playing now just plays faster or slower, from where it is;
+      // the sentences made ahead at the old speed are made again
+      _clearAhead(keep: index);
+      notifyListeners();
+      // a paused player is set when it goes on (setting it may start some players)
+      if (state == ListenState.playing) await _player?.setPlaybackRate(speed / _pieceSpeed);
+      return;
+    }
     _clearAhead(); // pieces made at the old speed
     notifyListeners();
-    if (state == ListenState.playing) {
-      final run = ++_run; // read the current piece again at the new speed
+    if (state == ListenState.playing && neural == null) {
+      final run = ++_run; // the device's voice goes on at the word it reached, at the new speed
+      _from = _wordAt;
       await _tts.stop();
-      await _stopAudio();
       await _loop(run);
     }
   }
@@ -265,6 +294,7 @@ class Speaker extends ChangeNotifier {
     });
     final wait = Stopwatch()..start();
     final path = await _wav(i);
+    final madeAt = _madeAt[i] ?? speed;
     // A piece made ahead should be ready when the previous one ends. If the listener keeps waiting,
     // this device is too slow for the voice: the device's own voice takes over.
     if (!first && wait.elapsed > const Duration(seconds: 2) && ++_stalls >= 3) {
@@ -280,6 +310,7 @@ class Speaker extends ChangeNotifier {
       if (state == ListenState.paused && run == _run) _run++; // paused while preparing: resume starts here again
       return false;
     }
+    _pieceSpeed = madeAt;
     await _playToEnd(path);
     _forget(i);
     return run == _run;
@@ -327,7 +358,9 @@ class Speaker extends ChangeNotifier {
       } else if (!played.isRunning) {
         played.start();
       }
-      if (length != null && played.elapsed > length + const Duration(milliseconds: 1500)) {
+      // after a speed change the sentence takes longer or shorter than made
+      final rate = speed / _pieceSpeed;
+      if (length != null && played.elapsed > length * (1 / rate) + const Duration(milliseconds: 1500)) {
         debugPrint('Audio player did not report the end of a sentence; going on.');
         break;
       }
@@ -336,12 +369,14 @@ class Speaker extends ChangeNotifier {
   }
 
   Future<String> _wav(int i) => _ahead[i] ??= () {
+        _madeAt[i] = speed;
         final f = _synth!.speak(neural!, neuralStore!.folder(neural!), pieces[i], speaker: neural!.speaker, speed: speed);
         f.ignore(); // errors are handled where the piece is played
         return f;
       }();
 
   void _forget(int i) {
+    _madeAt.remove(i);
     final f = _ahead.remove(i);
     f?.then<void>((path) async {
       try {
@@ -352,10 +387,11 @@ class Speaker extends ChangeNotifier {
     }, onError: (_) {}).ignore();
   }
 
-  void _clearAhead() {
+  /// Drops the sentences made ahead (all but [keep], the one playing now).
+  void _clearAhead({int? keep}) {
     _synth?.cancelQueued();
     for (final i in _ahead.keys.toList()) {
-      _forget(i);
+      if (i != keep) _forget(i);
     }
   }
 

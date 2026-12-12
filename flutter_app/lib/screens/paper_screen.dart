@@ -9,6 +9,7 @@ import '../data/annotations.dart';
 import '../data/library_db.dart';
 import '../services/article.dart';
 import '../services/highlight_text.dart';
+import '../services/pdf_inbox.dart';
 import '../services/speaker.dart';
 import 'library_pdf_screen.dart';
 import 'reader_screen.dart';
@@ -109,15 +110,56 @@ class _PaperScreenState extends State<PaperScreen> {
     await _upload(await picked.readAsBytes(), 'PDF uploaded to Mendeley.');
   }
 
+  /// A wrong PDF attached: pick the right one; it takes the old one's place in Mendeley.
+  Future<void> _replace() async {
+    final picked = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['pdf']);
+    if (picked == null || !mounted) return;
+    final marks = app.annotations(_paper.id).where((a) => a.type != AnnotationType.note).length;
+    final old = _paper.files.map((f) => f.fileName ?? 'the PDF').join(', ');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Replace the PDF?'),
+        content: Text([
+          '“${picked.name}” takes the place of $old in Mendeley. The old file is removed there and on this device.',
+          if (marks > 0) '$marks highlights and notes belong to the old PDF and will no longer show.',
+        ].join('\n\n')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Replace')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = 'attach');
+    try {
+      await app.replacePdf(_paper, await picked.readAsBytes());
+      _reload();
+      _snack('PDF replaced in Mendeley.');
+    } on MendeleyException catch (e) {
+      _snack(e.message);
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
   /// One article: the library page in the app, the PDF found there goes to Mendeley.
   Future<void> _fromLibrary(String link) async {
-    final r = await getPdfFromLibrary(context, url: Uri.parse(link), title: _paper.title);
+    final r = await getPdfFromLibrary(context, url: Uri.parse(link), title: _paper.title, doi: _paper.doi);
     if (r == null || !mounted) return;
     if (r.pdf != null) {
       await _upload(r.pdf!, 'PDF from the library uploaded to Mendeley.');
     } else if (r.openedInBrowser) {
-      _snack('Opened in your browser. Download the PDF there, then use “Attach PDF…”.');
+      _inBrowser();
     }
+  }
+
+  /// The browser shows the publisher: the app watches Downloads for the PDF (on computers).
+  void _inBrowser() {
+    app.awaitPdfInDownloads(_paper);
+    _snack(canWatchDownloads
+        ? 'Opened in your browser. Download the PDF there; the app finds it in Downloads and asks to attach it.'
+        : 'Opened in your browser. Download the PDF there, then use “Attach PDF…”.');
   }
 
   Future<void> _upload(List<int> bytes, String done) async {
@@ -231,6 +273,14 @@ class _PaperScreenState extends State<PaperScreen> {
                       : const Icon(Icons.menu_book),
                   label: Text(_busy == f.id ? 'Downloading…' : (p.files.length > 1 ? 'Read PDF ${i + 1}' : 'Read PDF')),
                 ),
+              if (p.files.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: _busy == null ? _replace : null,
+                  icon: _busy == 'attach'
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.swap_horiz),
+                  label: const Text('Replace PDF…'),
+                ),
               if (p.files.isEmpty)
                 FilledButton.tonalIcon(
                   onPressed: _busy == null ? _attach : null,
@@ -247,7 +297,10 @@ class _PaperScreenState extends State<PaperScreen> {
                         label: const Text('Get PDF from library'),
                       )
                     : OutlinedButton.icon(
-                        onPressed: () => launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication),
+                        onPressed: () async {
+                          await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+                          if (mounted) _inBrowser();
+                        },
                         icon: const Icon(Icons.local_library_outlined),
                         label: const Text('Library'),
                       ),
