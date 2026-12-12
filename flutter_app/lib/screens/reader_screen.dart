@@ -38,6 +38,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   final _pages = <int, PageWords>{};
   String? _shown; // the sentence the marks belong to
   var _marks = <int, List<PdfRect>>{}; // page number → lines of the sentence
+  var _word = <int, List<PdfRect>>{}; // page number → the word being spoken
+  _Spot? _spot; // where the sentence being read is
   int _lastPage = 1;
 
   // highlights and notes of this PDF, by page; and where each page's visible area starts
@@ -59,6 +61,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void initState() {
     super.initState();
     _speaker.addListener(_onSpeaker);
+    _speaker.wordOffset.addListener(_onWord);
     _app?.addListener(_onLibrary);
     _loadNotes();
     _textDoc.then((doc) {
@@ -72,6 +75,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   @override
   void dispose() {
     _speaker.removeListener(_onSpeaker);
+    _speaker.wordOffset.removeListener(_onWord);
     _app?.removeListener(_onLibrary);
     _textDoc.then((d) => d.dispose()).ignore();
     super.dispose();
@@ -147,10 +151,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
       final page = await _page(doc, n);
       final next = n < pages ? await _page(doc, n + 1) : null;
       if (_shown != text) return; // the voice moved on
-      final marks = findSentence(text, page, next);
-      if (marks == null) continue;
+      final at = locateSentence(text, page, next);
+      if (at == null) continue;
+      final marks = at.lines(page, next);
       _lastPage = n;
+      _spot = _Spot(text, n, page, next, at);
       _show({n: marks.$1, if (marks.$2.isNotEmpty) n + 1: marks.$2});
+      _onWord();
       final first = marks.$1.firstOrNull;
       if (first != null && mounted) {
         await _controller.ensureVisible(_controller.calcRectForRectInsidePage(pageNumber: n, rect: first),
@@ -161,8 +168,24 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _show({});
   }
 
+  /// Marks the word the voice is at, inside the sentence found by [_mark].
+  void _onWord() {
+    final spot = _spot;
+    if (spot == null || spot.text != _shown || !_following) {
+      if (_word.isEmpty) return;
+      _word = {};
+    } else {
+      _word = spot.word(_speaker.wordOffset.value);
+    }
+    if (_controller.isReady) _controller.invalidate();
+  }
+
   void _show(Map<int, List<PdfRect>> marks) {
     _marks = marks;
+    if (marks.isEmpty) {
+      _spot = null;
+      _word = {};
+    }
     if (_controller.isReady) _controller.invalidate();
   }
 
@@ -187,17 +210,29 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ..color = a.color.withValues(alpha: 0.5)
             ..blendMode = BlendMode.multiply);
         } else if (a.type == AnnotationType.pageNote) {
-          _paintPin(canvas, PdfPoint(l, t).toOffsetInDocument(page: page, pageRect: pageRect), pageRect.height / page.height);
+          _paintPin(canvas, PdfPoint(_pinX(page.width, l), t).toOffsetInDocument(page: page, pageRect: pageRect),
+              pageRect.height / page.height);
         }
       }
     }
+    // the sentence faintly, the word being spoken clearly
     final lines = _marks[page.pageNumber];
     if (lines == null) return;
-    final paint = Paint()..color = Colors.amber.withValues(alpha: 0.35);
+    final faint = Paint()..color = Colors.amber.withValues(alpha: 0.12);
     for (final r in lines) {
-      canvas.drawRect(r.toRectInDocument(page: page, pageRect: pageRect).inflate(1.5), paint);
+      canvas.drawRect(r.toRectInDocument(page: page, pageRect: pageRect).inflate(1.5), faint);
+    }
+    final word = Paint()..color = Colors.amber.withValues(alpha: 0.55);
+    for (final r in _word[page.pageNumber] ?? const <PdfRect>[]) {
+      final rect = r.toRectInDocument(page: page, pageRect: pageRect).inflate(2);
+      canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(3)), word);
     }
   }
+
+  /// Notes are shown in the page margin beside their line, not over the text: in the left margin
+  /// when the note sits in the left half of the page, else in the right one. The note keeps its
+  /// place in Mendeley; only where it is drawn changes.
+  static double _pinX(double pageWidth, double x) => x < pageWidth / 2 ? noteMargin : pageWidth - noteMargin;
 
   /// A note: a small yellow sheet centred on its point.
   void _paintPin(Canvas canvas, Offset at, double scale) {
@@ -258,9 +293,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
   /// The highlight or note at a point of a page, if any (the note's pin first).
   Annotation? _hit(int page, PdfPoint at, double tolerance) {
     final m = _origin(page).toMendeley(page, at.x, at.y, at.x, at.y);
+    final width = _controller.isReady ? _controller.document.pages[page - 1].width : null;
     for (final a in _notes.reversed.where((a) => a.type == AnnotationType.pageNote)) {
       for (final b in a.boxes) {
-        if (b.page == page && (b.left - m.left).abs() <= tolerance && (b.top - m.top).abs() <= tolerance) return a;
+        if (b.page != page) continue;
+        final (l, t, _, _) = _origin(page).fromMendeley(b);
+        final x = width == null ? l : _pinX(width, l);
+        if ((x - at.x).abs() <= tolerance && (t - at.y).abs() <= tolerance) return a;
       }
     }
     for (final a in _notes.reversed.where((a) => a.type == AnnotationType.highlight)) {
@@ -374,6 +413,34 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
+  /// Deletes every highlight of this PDF after asking; notes stay. True when they were deleted.
+  Future<bool> _removeAllHighlights() async {
+    final all = [for (final a in _notes) if (a.type == AnnotationType.highlight) a];
+    if (all.isEmpty) return false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove all highlights?'),
+        content: Text('All ${all.length} highlight${all.length == 1 ? '' : 's'} of this PDF are deleted, '
+            'here and in Mendeley. Your notes stay. This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove all'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return false;
+    for (final a in all) {
+      _app!.deleteAnnotation(a.id);
+    }
+    _snack('${all.length} highlight${all.length == 1 ? '' : 's'} removed.');
+    return true;
+  }
+
   /// The words under a highlight (Mendeley keeps no text with it).
   Future<String> _quote(Annotation a) async => highlightQuote(await _textDoc, a);
 
@@ -395,6 +462,27 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     'Long-press or right-click an empty spot of a page to add a note.'),
               )
             : ListView(controller: scroll, children: [
+                if (items.any((a) => a.type == AnnotationType.highlight))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 12, 4),
+                    child: Row(children: [
+                      Expanded(
+                          child: Text(() {
+                            final h = items.where((a) => a.type == AnnotationType.highlight).length;
+                            final m = items.length - h;
+                            return '$h highlight${h == 1 ? '' : 's'}${m > 0 ? ' · $m note${m == 1 ? '' : 's'}' : ''}';
+                          }(),
+                              style: Theme.of(context).textTheme.titleSmall)),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+                        icon: const Icon(Icons.layers_clear_outlined, size: 18),
+                        label: const Text('Remove all highlights'),
+                        onPressed: () async {
+                          if (await _removeAllHighlights() && context.mounted) Navigator.pop(context);
+                        },
+                      ),
+                    ]),
+                  ),
                 for (final a in items)
                   ListTile(
                     leading: a.type == AnnotationType.highlight
@@ -572,6 +660,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
 /// Size of a note's pin, in PDF points.
 const noteSize = 18.0;
 
+/// How far from the page edge a note's pin is drawn, in PDF points.
+const noteMargin = 20.0;
+
 class _ColourDot extends StatelessWidget {
   const _ColourDot({required this.colour, required this.selected, required this.onTap});
   final HighlightColor colour;
@@ -659,7 +750,37 @@ class PageWords {
 
 /// Where [sentence] is on [page] (and, when it goes on there, on [next]): its lines on each, or
 /// null when it is not on [page]. A sentence that starts with a heading is found by its start.
-(List<PdfRect>, List<PdfRect>)? findSentence(String sentence, PageWords page, PageWords? next) {
+(List<PdfRect>, List<PdfRect>)? findSentence(String sentence, PageWords page, PageWords? next) =>
+    locateSentence(sentence, page, next)?.lines(page, next);
+
+/// Where a sentence is: from [start] in the page's words for [length] letters, and the rest of it
+/// from [nextAt] on the next page.
+class SentenceAt {
+  SentenceAt(this.start, this.length, this.nextAt, this.total);
+  final int start, length, total;
+  final int? nextAt;
+
+  (List<PdfRect>, List<PdfRect>) lines(PageWords page, PageWords? next) => (
+        page.lines(start, start + length),
+        nextAt == null || next == null ? <PdfRect>[] : next.lines(nextAt!, nextAt! + total - length),
+      );
+
+  /// The letters [from] to [to] of the sentence (counted in its words' letters), by page offset:
+  /// 0 for this page, 1 for the next.
+  Map<int, List<PdfRect>> part(int from, int to, PageWords page, PageWords? next) {
+    final out = <int, List<PdfRect>>{};
+    if (from < length) out[0] = page.lines(start + from, start + (to < length ? to : length));
+    if (to > length && nextAt != null && next != null) {
+      final a = (from > length ? from : length) - length;
+      out[1] = next.lines(nextAt! + a, nextAt! + to - length);
+    }
+    return out;
+  }
+}
+
+/// Where [sentence] is on [page] (and, when it goes on there, on [next]), or null when it is not
+/// on [page]. A sentence that starts with a heading is found by its start.
+SentenceAt? locateSentence(String sentence, PageWords page, PageWords? next) {
   final target = normalizeWords(sentence).$1;
   if (target.length < 4) return null;
   var start = page.norm.indexOf(target);
@@ -680,14 +801,36 @@ class PageWords {
     }
     if (start < 0 || (length < 40 && start + length < page.norm.length - 200)) return null;
   }
-  final here = page.lines(start, start + length);
-  var there = <PdfRect>[];
+  int? nextAt;
   final tail = target.substring(length);
   if (tail.length > 8 && next != null) {
     final at = next.norm.indexOf(tail.substring(0, tail.length.clamp(0, 30)));
-    if (at >= 0) there = next.lines(at, at + tail.length);
+    if (at >= 0) nextAt = at;
   }
-  return (here, there);
+  return SentenceAt(start, length, nextAt, target.length);
+}
+
+/// The word of [text] at character [offset]: its start and end.
+(int, int) wordAround(String text, int offset) {
+  bool letter(int i) {
+    final c = text.codeUnitAt(i);
+    return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c > 191 && c != 0x2019);
+  }
+
+  if (text.isEmpty) return (0, 0);
+  var i = offset.clamp(0, text.length - 1);
+  while (i < text.length && !letter(i)) {
+    i++; // on a space or a mark: the next word
+  }
+  if (i == text.length) return (text.length, text.length);
+  var a = i, b = i;
+  while (a > 0 && (letter(a - 1) || (text[a - 1] == '-' && a > 1 && letter(a - 2)))) {
+    a--;
+  }
+  while (b < text.length && (letter(b) || (text[b] == '-' && b + 1 < text.length && letter(b + 1)))) {
+    b++;
+  }
+  return (a, b);
 }
 
 (String, List<int>) normalizeWords(String s) {
@@ -701,4 +844,23 @@ class PageWords {
     map.add(i);
   }
   return (norm.toString(), map);
+}
+
+/// The sentence being read and where it was found, to mark its words one by one.
+class _Spot {
+  _Spot(this.text, this.page, this.words, this.next, this.at);
+  final String text;
+  final int page;
+  final PageWords words;
+  final PageWords? next;
+  final SentenceAt at;
+
+  Map<int, List<PdfRect>> word(int offset) {
+    final (a, b) = wordAround(text, offset);
+    if (a >= b) return {};
+    // letters of the sentence before the word and up to its end, as the page's words count them
+    final from = normalizeWords(text.substring(0, a)).$1.length;
+    final to = normalizeWords(text.substring(0, b)).$1.length;
+    return {for (final e in at.part(from, to, words, next).entries) page + e.key: e.value};
+  }
 }

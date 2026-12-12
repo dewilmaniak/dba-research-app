@@ -102,4 +102,33 @@ void main() {
   test('WAV length from its header', () {
     expect(wavDuration('/no/such/file.wav'), isNull);
   });
+
+  group('word by word', () {
+    test('wordAround finds the word at an offset, and the next one on a space', () {
+      const t = 'Firms re-use, then adapt.';
+      expect(wordAround(t, 0), (0, 5));
+      expect(wordAround(t, 3), (0, 5));
+      expect(wordAround(t, 5), (6, 12)); // the space before "re-use"
+      expect(wordAround(t, 8), (6, 12));
+      expect(wordAround(t, 24), (25, 25));
+    });
+
+    test('a word is marked on the page, also when the sentence runs on to the next page', () {
+      PageWords page(String text) =>
+          PageWords(text, [for (var i = 0; i < text.length; i++) PdfRect(i * 5.0, 10, i * 5.0 + 5, 0)]);
+      final p = page('Intro text. Dynamic capabilities let firms change');
+      final next = page('Journal of Things 12 their resources quickly.');
+      const s = 'Dynamic capabilities let firms change their resources quickly.';
+      final at = locateSentence(s, p, next)!;
+      // "let": letters 19..22 of the sentence, on this page
+      final let = at.part(19, 22, p, next);
+      expect(let.keys, [0]);
+      expect(let[0]!.single.left, 'Intro text. Dynamic capabilities '.length * 5.0);
+      // "resources": on the next page
+      final from = normalizeWords(s.substring(0, s.indexOf('resources'))).$1.length;
+      final res = at.part(from, from + 9, p, next);
+      expect(res.keys, [1]);
+      expect(res[1]!.single.left, 'Journal of Things 12 their '.length * 5.0);
+    });
+  });
 }

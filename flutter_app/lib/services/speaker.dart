@@ -62,6 +62,11 @@ class Speaker extends ChangeNotifier {
 
   /// The device's voice: where in piece [index] it reads from, and the word it has reached, so
   /// a speed change or a pause goes on at that word instead of at the start of the sentence.
+  /// Where in the current sentence the voice is, as a character offset: exact with the device's
+  /// voice, estimated from the time played with the natural voice. Apart from [notifyListeners],
+  /// so following words does not rebuild everything listening to the speaker.
+  final wordOffset = ValueNotifier<int>(0);
+
   int _from = 0;
   int _wordAt = 0;
   bool _ready = false;
@@ -72,7 +77,7 @@ class Speaker extends ChangeNotifier {
     if (_ready) return;
     _ready = true;
     await _tts.awaitSpeakCompletion(true);
-    _tts.setProgressHandler((text, start, end, word) => _wordAt = _from + start);
+    _tts.setProgressHandler((text, start, end, word) => wordOffset.value = _wordAt = _from + start);
     speed = (await SharedPreferences.getInstance()).getDouble('listen_speed') ?? 1.0;
   }
 
@@ -182,6 +187,7 @@ class Speaker extends ChangeNotifier {
       } else {
         final piece = pieces[index];
         _from = _wordAt = _from.clamp(0, piece.length);
+        wordOffset.value = _from;
         await _tts.speak(piece.substring(_from));
       }
       if (run != _run || state != ListenState.playing) {
@@ -351,8 +357,14 @@ class Speaker extends ChangeNotifier {
     }
     if (state == ListenState.paused) await _player!.pause(); // paused while it was starting
     final played = Stopwatch()..start();
+    final piece = index < pieces.length ? pieces[index] : '';
     while (!done.isCompleted) {
-      await Future.any([done.future, Future<void>.delayed(const Duration(milliseconds: 250))]);
+      await Future.any([done.future, Future<void>.delayed(const Duration(milliseconds: 90))]);
+      // the word now: the share of the sound played, as a share of the sentence's letters
+      if (length != null && length.inMicroseconds > 0 && piece.isNotEmpty) {
+        final share = played.elapsed.inMicroseconds * (speed / _pieceSpeed) / length.inMicroseconds;
+        wordOffset.value = (share.clamp(0.0, 1.0) * piece.length).floor().clamp(0, piece.length - 1);
+      }
       if (state == ListenState.paused) {
         played.stop();
       } else if (!played.isRunning) {
