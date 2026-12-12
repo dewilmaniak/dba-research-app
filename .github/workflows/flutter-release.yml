@@ -120,6 +120,9 @@ jobs:
     needs: [mac, windows]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
+        with:
+          path: src
       - uses: actions/download-artifact@v4
       - name: Publish
         env:
@@ -131,7 +134,9 @@ jobs:
           # .../releases/latest/download/DBA-Companion-Mac.dmg and ...-Setup.exe lead here
           FLAGS="--latest"
           if [ "${GITHUB_REF_TYPE}" != "tag" ]; then TAG="app-test-${GITHUB_RUN_NUMBER}"; FLAGS="--prerelease --latest=false --target ${GITHUB_SHA}"; fi
-          cat > notes.md <<'NOTES'
+          # what is new: flutter_app/release-notes/<tag>.md, when there is one
+          if [ -f "src/flutter_app/release-notes/${TAG}.md" ]; then cat "src/flutter_app/release-notes/${TAG}.md" > notes.md; echo >> notes.md; echo '### Install' >> notes.md; else : > notes.md; fi
+          cat >> notes.md <<'NOTES'
           **Mac:** open `DBA-Companion-Mac.dmg` and drag DBA Companion into Applications. Signed and notarized by Apple.
 
           **Windows:** run `DBA-Companion-Setup.exe` (installs for your user, no administrator rights). The installer is not signed yet, so Windows warns on first start: *More info → Run anyway*.
