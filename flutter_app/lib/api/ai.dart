@@ -117,7 +117,7 @@ class ClaudeClient implements AiClient {
     } on http.ClientException {
       throw _offline();
     }
-    return parse(res.statusCode, res.body);
+    return parse(res.statusCode, utf8.decode(res.bodyBytes, allowMalformed: true));
   }
 
   static Map<String, dynamic> parse(int status, String raw) {
@@ -187,7 +187,7 @@ class OpenAiClient implements AiClient {
     } on http.ClientException {
       throw _offline();
     }
-    return parse(res.statusCode, res.body);
+    return parse(res.statusCode, utf8.decode(res.bodyBytes, allowMalformed: true));
   }
 
   static Map<String, dynamic> parse(int status, String raw) {

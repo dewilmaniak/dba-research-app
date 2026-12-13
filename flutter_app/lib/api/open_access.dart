@@ -20,7 +20,7 @@ class OpenAccess {
           .get(Uri.parse('https://api.unpaywall.org/v2/${Uri.encodeComponent(doi)}').replace(queryParameters: {'email': email}))
           .timeout(const Duration(seconds: 20));
       if (r.statusCode != 200) return null;
-      final data = jsonDecode(r.body) as Map;
+      final data = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
       final best = data['best_oa_location'] as Map?;
       if (best?['url_for_pdf'] != null) return best!['url_for_pdf'] as String;
       for (final loc in (data['oa_locations'] as List?) ?? const []) {

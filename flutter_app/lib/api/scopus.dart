@@ -181,7 +181,7 @@ class ScopusClient {
       }
       if (r.statusCode == 429) throw const ScopusException('Scopus quota reached. Please try again later.');
       if (r.statusCode != 200) throw ScopusException('Scopus returned an error (${r.statusCode}). Check the query.');
-      final sr = (jsonDecode(r.body) as Map)['search-results'] as Map? ?? const {};
+      final sr = (jsonDecode(utf8.decode(r.bodyBytes)) as Map)['search-results'] as Map? ?? const {};
       total = int.tryParse('${sr['opensearch:totalResults'] ?? 0}') ?? 0;
       final entries = (sr['entry'] as List?) ?? const [];
       if (entries.isEmpty || (entries.first as Map).containsKey('error')) break;
@@ -207,7 +207,7 @@ class ScopusClient {
       }
       if (r.statusCode != 200) return null;
       try {
-        final entry = ((jsonDecode(r.body) as Map)['serial-metadata-response']['entry'] as List).first as Map;
+        final entry = ((jsonDecode(utf8.decode(r.bodyBytes)) as Map)['serial-metadata-response']['entry'] as List).first as Map;
         return double.tryParse('${(entry['citeScoreYearInfoList'] as Map?)?['citeScoreCurrentMetric']}');
       } catch (_) {
         return null;

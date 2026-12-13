@@ -149,6 +149,6 @@ class MendeleyAuth {
     if (r.statusCode != 200) {
       throw MendeleyException('Mendeley sign-in failed (${r.statusCode}). Check the app ID and secret in Settings.');
     }
-    return MendeleyToken.fromResponse(jsonDecode(r.body) as Map<String, dynamic>, keepRefresh: keepRefresh);
+    return MendeleyToken.fromResponse(jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>, keepRefresh: keepRefresh);
   }
 }

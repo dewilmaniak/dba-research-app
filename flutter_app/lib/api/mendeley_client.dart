@@ -60,7 +60,7 @@ class MendeleyClient {
     Uri? url = Uri.parse('$mendeleyApi$path').replace(queryParameters: {'limit': '$limit', ...params});
     while (url != null) {
       final r = await _get(url, accept);
-      out.addAll((jsonDecode(r.body) as List).cast<Map<String, dynamic>>());
+      out.addAll((jsonDecode(utf8.decode(r.bodyBytes)) as List).cast<Map<String, dynamic>>());
       final next = nextLink(r.headers['link']);
       url = next == null ? null : Uri.parse(next);
     }
@@ -70,7 +70,7 @@ class MendeleyClient {
   /// The signed-in account's name and e-mail ("Dennis Wilsmann · d@…"), to see which library this is.
   Future<String?> me() async {
     final r = await _get(Uri.parse('$mendeleyApi/profiles/me'), 'application/vnd.mendeley-profiles.1+json');
-    final j = (jsonDecode(r.body) as Map).cast<String, dynamic>();
+    final j = (jsonDecode(utf8.decode(r.bodyBytes)) as Map).cast<String, dynamic>();
     final name = (j['display_name'] as String?) ?? [j['first_name'], j['last_name']].whereType<String>().join(' ');
     final email = j['email'] as String?;
     final parts = [if (name.trim().isNotEmpty) name.trim(), ?email];
@@ -91,7 +91,7 @@ class MendeleyClient {
   Future<Map<String, dynamic>?> annotation(String id) async {
     try {
       final r = await _get(Uri.parse('$mendeleyApi/annotations/$id'), annotationType);
-      return (jsonDecode(r.body) as Map).cast<String, dynamic>();
+      return (jsonDecode(utf8.decode(r.bodyBytes)) as Map).cast<String, dynamic>();
     } on MendeleyException catch (e) {
       if (e.status == 404) return null;
       rethrow;
@@ -101,13 +101,13 @@ class MendeleyClient {
   Future<Map<String, dynamic>> createAnnotation(Map<String, dynamic> body) async {
     final r = await _send('POST', '/annotations',
         headers: {'Content-Type': annotationType, 'Accept': annotationType}, body: body);
-    return (jsonDecode(r.body) as Map).cast<String, dynamic>();
+    return (jsonDecode(utf8.decode(r.bodyBytes)) as Map).cast<String, dynamic>();
   }
 
   Future<Map<String, dynamic>> updateAnnotation(String id, Map<String, dynamic> patch) async {
     final r = await _send('PATCH', '/annotations/$id',
         headers: {'Content-Type': annotationType, 'Accept': annotationType}, body: patch);
-    return (jsonDecode(r.body) as Map).cast<String, dynamic>();
+    return (jsonDecode(utf8.decode(r.bodyBytes)) as Map).cast<String, dynamic>();
   }
 
   Future<void> deleteAnnotation(String id) => _send('DELETE', '/annotations/$id');
@@ -143,7 +143,7 @@ class MendeleyClient {
   Future<Map<String, dynamic>?> catalogByDoi(String doi) async {
     try {
       final r = await _get(Uri.parse('$mendeleyApi/catalog').replace(queryParameters: {'doi': doi, 'view': 'bib'}), docType);
-      final list = jsonDecode(r.body) as List;
+      final list = jsonDecode(utf8.decode(r.bodyBytes)) as List;
       return list.isEmpty ? null : (list.first as Map).cast<String, dynamic>();
     } on MendeleyException catch (e) {
       if (e is NotSignedIn || e is Offline) rethrow;
@@ -153,7 +153,7 @@ class MendeleyClient {
 
   Future<Map<String, dynamic>> createDocument(Map<String, dynamic> body) async {
     final r = await _send('POST', '/documents', headers: {'Content-Type': docType, 'Accept': docType}, body: body);
-    return (jsonDecode(r.body) as Map).cast<String, dynamic>();
+    return (jsonDecode(utf8.decode(r.bodyBytes)) as Map).cast<String, dynamic>();
   }
 
   /// Removes a PDF from its paper in Mendeley.
@@ -175,7 +175,7 @@ class MendeleyClient {
     }
     final r = await _send('POST', '/folders',
         headers: {'Content-Type': folderType, 'Accept': folderType}, body: {'name': name});
-    return (jsonDecode(r.body) as Map)['id'] as String;
+    return (jsonDecode(utf8.decode(r.bodyBytes)) as Map)['id'] as String;
   }
 
   Future<void> addToFolder(String folderId, String documentId) =>
@@ -189,7 +189,7 @@ class MendeleyClient {
   Future<Map<String, dynamic>> createFolder(String name, {String? parentId}) async {
     final r = await _send('POST', '/folders',
         headers: {'Content-Type': folderType, 'Accept': folderType}, body: {'name': name, 'parent_id': ?parentId});
-    return (jsonDecode(r.body) as Map).cast<String, dynamic>();
+    return (jsonDecode(utf8.decode(r.bodyBytes)) as Map).cast<String, dynamic>();
   }
 
   /// The PDF bytes of a Mendeley file, checked against its expected [size].

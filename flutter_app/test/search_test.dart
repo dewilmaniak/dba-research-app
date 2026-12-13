@@ -29,7 +29,7 @@ void main() {
         final start = req.url.queryParameters['start']!;
         starts.add(start);
         final n = start == '0' ? 25 : 5;
-        return http.Response(
+        return utf8Response(
             jsonEncode({
               'search-results': {
                 'opensearch:totalResults': '30',
@@ -67,7 +67,7 @@ void main() {
       final views = <String>[];
       final client = MockClient((req) async {
         views.add(req.url.queryParameters['view']!);
-        return http.Response(
+        return utf8Response(
             jsonEncode({
               'search-results': {
                 'opensearch:totalResults': '1',
@@ -100,8 +100,8 @@ void main() {
       final client = MockClient((req) async {
         final view = req.url.queryParameters['view']!;
         views.add(view);
-        if (view == 'COMPLETE') return http.Response('{"service-error":{}}', 401);
-        return http.Response(
+        if (view == 'COMPLETE') return utf8Response('{"service-error":{}}', 401);
+        return utf8Response(
             jsonEncode({
               'search-results': {
                 'opensearch:totalResults': '1',
@@ -234,3 +234,7 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 }
+
+/// What Scopus sends: UTF-8, without a charset in the content type.
+http.Response utf8Response(String body, int status, {Map<String, String> headers = const {}}) =>
+    http.Response.bytes(utf8.encode(body), status, headers: headers);
