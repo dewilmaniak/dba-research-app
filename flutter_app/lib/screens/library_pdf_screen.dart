@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -237,6 +238,10 @@ class _LibraryPdfScreenState extends State<LibraryPdfScreen> {
   Future<void> _fetchOrOpen(Uri url, {bool byPerson = false}) async {
     _autoSteps++;
     if (await _fetchPdf(url) || !mounted || _done) return;
+    // the page may not ask another site (a library search linking to the publisher's file), and a
+    // PDF opened in the view gives the app nothing to read on macOS: the app asks once itself.
+    // That works for free files; one behind a sign-in still opens in the view.
+    if (url.host != (await _currentHost()) && await _fetchDirect(url) || !mounted || _done) return;
     // not a file: a page. The app opens it once at most (the person's own click always)
     if (!_opened.add(pageKey(url)) && !byPerson) {
       if (!_showHint) setState(() => _showHint = true);
@@ -268,6 +273,34 @@ class _LibraryPdfScreenState extends State<LibraryPdfScreen> {
       return false; // a request the page may not make (another site): the view opens it instead
     } finally {
       _fetching = false;
+    }
+  }
+
+  Future<String?> _currentHost() async => Uri.tryParse(await _web.currentUrl() ?? '')?.host;
+
+  /// The file at [url], asked for by the app itself (no cookies of the view), if it is a PDF.
+  Future<bool> _fetchDirect(Uri url) async {
+    if (_fetching) return false;
+    setState(() => _fetching = true);
+    final client = http.Client();
+    try {
+      final r = await client
+          .send(http.Request('GET', url)..headers['Accept'] = 'application/pdf,*/*')
+          .timeout(const Duration(seconds: 30));
+      final type = r.headers['content-type'] ?? '';
+      if (r.statusCode != 200 || type.contains('html')) return false;
+      if ((r.contentLength ?? 0) > 150000000) return false;
+      final bytes = unwrapPdf(await r.stream.toBytes().timeout(const Duration(seconds: 90)));
+      _log('direct $url -> ${r.statusCode} $type ${bytes.length}');
+      if (!isPdf(bytes)) return false;
+      _finish(bytes);
+      return true;
+    } catch (e) {
+      _log('direct $url failed: $e');
+      return false;
+    } finally {
+      client.close();
+      if (mounted) setState(() => _fetching = false);
     }
   }
 
