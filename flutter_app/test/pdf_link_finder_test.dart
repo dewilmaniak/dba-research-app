@@ -108,4 +108,11 @@ void main() {
     expect(pdfStartUrl(library, '10.1287/orsc.2020.1'), library);
     expect(pdfStartUrl(library, null), library);
   });
+
+  test('a viewer linking to itself is the same page', () {
+    final viewer = Uri.parse('https://research.ebsco.com/c/mlnjjy/viewer/pdf/nsfvbq6ibz?route=details&link_origin=x');
+    expect(pageKey(Uri.parse('https://research.ebsco.com/c/mlnjjy/viewer/pdf/nsfvbq6ibz?route=pdf')), pageKey(viewer));
+    expect(pageKey(Uri.parse('https://research.ebsco.com/c/mlnjjy/viewer/pdf/nsfvbq6ibz/')), pageKey(viewer));
+    expect(pageKey(Uri.parse('https://research.ebsco.com/c/mlnjjy/download/nsfvbq6ibz')), isNot(pageKey(viewer)));
+  });
 }

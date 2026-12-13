@@ -84,6 +84,7 @@ class _LibraryPdfScreenState extends State<LibraryPdfScreen> {
   var _resolverHops = 0;
   var _nextFetchId = 0;
   final _tried = <String>{}; // addresses the app has requested itself, each only once
+  final _opened = <String>{}; // pages (pageKey) the app has opened itself: never again, so no reload loops
   final _allowOnce = <String>{};
   final _fetches = <int, Completer<Map<String, dynamic>>>{};
 
@@ -127,7 +128,7 @@ class _LibraryPdfScreenState extends State<LibraryPdfScreen> {
       return NavigationDecision.navigate;
     }
     _tried.add(req.url);
-    unawaited(_fetchOrOpen(Uri.parse(req.url)));
+    unawaited(_fetchOrOpen(Uri.parse(req.url), byPerson: true));
     return NavigationDecision.prevent;
   }
 
@@ -151,6 +152,10 @@ class _LibraryPdfScreenState extends State<LibraryPdfScreen> {
       _fetches.remove(msg['id'])?.complete(msg);
     } else if (msg['kind'] == 'page') {
       _onPage(msg);
+    } else if (msg['kind'] == 'pdfdata' && msg['data'] is String && !_done) {
+      // a PDF the page made itself (a viewer's download button, a blob link): take it
+      final bytes = unwrapPdf(base64Decode(msg['data'] as String));
+      if (isPdf(bytes)) _finish(bytes);
     }
   }
 
@@ -199,7 +204,11 @@ class _LibraryPdfScreenState extends State<LibraryPdfScreen> {
       return;
     }
 
-    final pdfLinks = findPdfLinks(html, url).where((u) => !_tried.contains(u.toString())).toList();
+    // links to the page that is open (a viewer pointing at itself) or to a page already opened lead nowhere new
+    _opened.add(pageKey(url));
+    final pdfLinks = findPdfLinks(html, url)
+        .where((u) => !_tried.contains(u.toString()) && pageKey(u) != pageKey(url) && !_opened.contains(pageKey(u)))
+        .toList();
     if (pdfLinks.isNotEmpty) {
       final next = pdfLinks.first;
       _tried.add(next.toString());
@@ -225,9 +234,14 @@ class _LibraryPdfScreenState extends State<LibraryPdfScreen> {
 
   /// Requests [url] from inside the page (with the page's cookies). A PDF ends the search;
   /// anything else (a reader page, a sign-in or access page) is opened in the view.
-  Future<void> _fetchOrOpen(Uri url) async {
+  Future<void> _fetchOrOpen(Uri url, {bool byPerson = false}) async {
     _autoSteps++;
     if (await _fetchPdf(url) || !mounted || _done) return;
+    // not a file: a page. The app opens it once at most (the person's own click always)
+    if (!_opened.add(pageKey(url)) && !byPerson) {
+      if (!_showHint) setState(() => _showHint = true);
+      return;
+    }
     _autoSteps++;
     _allowOnce.add(url.toString());
     _log('open $url');
@@ -345,6 +359,38 @@ class _LibraryPdfScreenState extends State<LibraryPdfScreen> {
 
 const _probeJs = r'''
 (function () {
+  // once per page: PDFs a viewer builds in the page (download buttons, blob: links) are sent to the app
+  if (!window.__dbaPdfHook) {
+    window.__dbaPdfHook = true;
+    var sent = false;
+    function sendBlob(blob) {
+      if (sent || !(blob instanceof Blob) || blob.size < 1000 || blob.size > 150000000) return;
+      blob.arrayBuffer().then(function (buf) {
+        var b = new Uint8Array(buf);
+        if (sent || String.fromCharCode.apply(null, b.subarray(0, 5)) !== '%PDF-') return;
+        sent = true;
+        var s = '';
+        for (var i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+        DbaPdf.postMessage(JSON.stringify({kind: 'pdfdata', data: btoa(s)}));
+      }).catch(function () {});
+    }
+    var makeUrl = URL.createObjectURL;
+    var blobs = {};
+    URL.createObjectURL = function (o) {
+      var u = makeUrl.apply(this, arguments);
+      try { if (o instanceof Blob) blobs[u] = o; } catch (e) {}
+      return u;
+    };
+    document.addEventListener('click', function (e) {
+      try {
+        var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (a && a.href.indexOf('blob:') === 0) {
+          if (blobs[a.href]) sendBlob(blobs[a.href]);
+          else fetch(a.href).then(function (r) { return r.blob(); }).then(sendBlob).catch(function () {});
+        }
+      } catch (err) {}
+    }, true);
+  }
   try {
     var t = document.contentType || '';
     var h = t.indexOf('html') >= 0 && document.documentElement ? document.documentElement.outerHTML : '';

@@ -32,6 +32,10 @@ final _fullTextLabel = RegExp(
   caseSensitive: false,
 );
 
+/// The page an address shows, without its query and fragment: a viewer linking to itself with
+/// other parameters (as EBSCO's PDF viewer does) is still the same page.
+String pageKey(Uri u) => '${u.host.toLowerCase()}${u.path.replaceFirst(RegExp(r'/+$'), '')}';
+
 /// True if [url] looks like it could serve a PDF (so a click on it is worth checking).
 bool looksLikePdfUrl(String url) => _pdfUrlPattern.hasMatch(url);
 
