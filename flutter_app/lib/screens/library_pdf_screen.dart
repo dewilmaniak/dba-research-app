@@ -32,8 +32,17 @@ const browserOnlyDoiPrefixes = {
 bool opensInBrowserOnly(String? doi) =>
     doi != null && browserOnlyDoiPrefixes.any((p) => doi.toLowerCase().trim().startsWith(p));
 
+/// Where the view starts: Elsevier articles go straight to ScienceDirect (as Scopus's PDF button
+/// does), where a sign-in through the university gives the PDF; the rest through the library.
+Uri pdfStartUrl(Uri libraryUrl, String? doi) {
+  final d = doi?.toLowerCase().trim();
+  if (d != null && d.startsWith('10.1016/')) return Uri.parse('https://doi.org/$d');
+  return libraryUrl;
+}
+
 Future<LibraryPdfResult?> getPdfFromLibrary(BuildContext context,
     {required Uri url, required String title, String? doi}) async {
+  url = pdfStartUrl(url, doi);
   if (opensInBrowserOnly(doi)) {
     await launchUrl(url, mode: LaunchMode.externalApplication);
     return (pdf: null, openedInBrowser: true);
@@ -81,6 +90,7 @@ class _LibraryPdfScreenState extends State<LibraryPdfScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.url.host == 'doi.org') _status = 'Opening the article at the publisher…';
     _web = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..addJavaScriptChannel('DbaPdf', onMessageReceived: (m) => _onMessage(m.message))

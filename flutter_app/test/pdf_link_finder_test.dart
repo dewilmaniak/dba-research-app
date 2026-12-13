@@ -1,4 +1,5 @@
 import 'package:dba_research/services/pdf_link_finder.dart';
+import 'package:dba_research/screens/library_pdf_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -99,5 +100,12 @@ void main() {
     expect(looksLikePdfUrl('https://x.org/a/b.pdf'), isTrue);
     expect(looksLikePdfUrl('https://x.org/doi/pdfdirect/10.1/2?download=true'), isTrue);
     expect(looksLikePdfUrl('https://x.org/doi/full/10.1/2'), isFalse);
+  });
+
+  test('Elsevier articles start at ScienceDirect, the rest at the library', () {
+    final library = Uri.parse('https://library.example/search?doi=x');
+    expect(pdfStartUrl(library, '10.1016/J.RESPOL.2015.01.007').toString(), 'https://doi.org/10.1016/j.respol.2015.01.007');
+    expect(pdfStartUrl(library, '10.1287/orsc.2020.1'), library);
+    expect(pdfStartUrl(library, null), library);
   });
 }
