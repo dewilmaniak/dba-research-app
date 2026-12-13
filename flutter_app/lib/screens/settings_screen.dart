@@ -198,9 +198,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
       const SizedBox(height: 12),
       _keyRow(MapEntry(key, _fields[key]!)),
       if (provider == AiProvider.openai) _prefField(Prefs.openAiModel, 'OpenAI model', app.openAiModel),
-      Text(provider == AiProvider.claude
-          ? 'Create a key at console.anthropic.com → API keys. The app uses Claude Opus 5.5.'
-          : 'Create a key at platform.openai.com → API keys.', style: t.bodySmall),
+      Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+        TextButton.icon(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+          // the person's own browser, where they are signed in to the console
+          onPressed: () => launchUrl(
+              Uri.parse(provider == AiProvider.claude
+                  ? 'https://platform.claude.com/settings/keys'
+                  : 'https://platform.openai.com/api-keys'),
+              mode: LaunchMode.externalApplication),
+          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+          label: Text(provider == AiProvider.claude ? 'Create a Claude API key' : 'Create an OpenAI API key'),
+        ),
+        if (provider == AiProvider.claude) Text('  The app uses Claude Opus 5.5.', style: t.bodySmall),
+      ]),
       const SizedBox(height: 16),
       Text('Your research', style: t.titleSmall),
       const SizedBox(height: 8),
