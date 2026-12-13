@@ -205,6 +205,25 @@ class _LibraryPdfScreenState extends State<LibraryPdfScreen> {
       return;
     }
 
+    // a PDF shown in a frame of this page: fetched in the background only, and the view never
+    // leaves such a page by itself (the person sees the PDF there)
+    final framed = findFramedPdfs(html, url);
+    if (framed.isNotEmpty) {
+      for (final f in framed) {
+        if (!_tried.add('framed:$f')) continue;
+        setState(() => _status = 'Saving the PDF…');
+        if (await _fetchPdf(f)) return;
+        if (!mounted || _done) return;
+      }
+      if (!_showHint || _status != _lookingStatus) {
+        setState(() {
+          _status = _lookingStatus;
+          _showHint = true; // the person can still save it or go on in the browser
+        });
+      }
+      return;
+    }
+
     // links to the page that is open (a viewer pointing at itself) or to a page already opened lead nowhere new
     _opened.add(pageKey(url));
     final pdfLinks = findPdfLinks(html, url)

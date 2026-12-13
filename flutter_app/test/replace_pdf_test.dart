@@ -42,6 +42,21 @@ void main() {
     expect((now.id == old.id, now.fileName), (false, 'Teece_2007.pdf'));
   });
 
+  test('a wrong PDF is removed: gone in Mendeley and here, the paper stays', () async {
+    final paper = lib.paper('d1')!;
+    final old = paper.files.single;
+    await lib.ensurePdf(client, old);
+
+    await lib.removePdf(client, paper);
+    final writes = server.requests.where((r) => r.method != 'GET').map((r) => '${r.method} ${r.url.path}').toList();
+    expect(writes, ['DELETE /files/file1']);
+    expect(lib.hasPdf(old), isFalse);
+
+    await lib.sync(client);
+    expect(lib.paper('d1')!.files, isEmpty);
+    expect(server.trashed, isEmpty);
+  });
+
   test('a PDF in Downloads is matched to a Mendeley paper by DOI or title', () {
     final papers = lib.papers();
     String title(Paper p) => p.title;

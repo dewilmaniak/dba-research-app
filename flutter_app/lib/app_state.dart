@@ -498,6 +498,12 @@ class AppState extends ChangeNotifier {
     await _quietSync();
   }
 
+  /// Removes the paper's PDF(s) in Mendeley and here (see [LibraryDb.removePdf]).
+  Future<void> removePdf(Paper paper) async {
+    await library.removePdf(client, paper);
+    await _quietSync();
+  }
+
   Future<void> _quietSync() async {
     try {
       await sync();

@@ -14,7 +14,7 @@ const _pdfMetaNames = {
 };
 
 final _pdfUrlPattern = RegExp(
-  r'(\.pdf($|[?#])|/pdf/|/epdf/|/pdfdirect/|/pdfft|/content/pdf/|/stable/pdf/|/full/pdf|/doi/pdf|[?&]download=true)',
+  r'(\.pdf($|[?#])|/pdf/|/epdf/|/pdfdirect/|/pdfft|/content/pdf/|/stable/pdf/|/full/pdf|/doi/pdf|/stamppdf/|getpdf\.jsp|[?&]download=true)',
   caseSensitive: false,
 );
 final _pdfLabel = RegExp(r'\b(download\s+(the\s+)?(article\s+)?pdf|view\s+pdf|pdf\s+download|full\s*text\s+pdf|get\s+pdf|pdf)\b',
@@ -84,6 +84,22 @@ List<Uri> findPdfLinks(String html, Uri base) {
 
   final list = scored.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
   return [for (final e in list) Uri.parse(e.key)];
+}
+
+/// PDFs a viewer page shows in a frame (IEEE's stamp page) or embeds. Only to be fetched in the
+/// background: opened as a page of its own, such an address leads elsewhere (IEEE: the home page).
+List<Uri> findFramedPdfs(String html, Uri base) {
+  final doc = html_parser.parse(html);
+  final found = <Uri>[];
+  for (final f in doc.querySelectorAll('iframe[src], frame[src], embed[src], object[data]')) {
+    final src = f.attributes['src'] ?? f.attributes['data'];
+    if (src == null || src.isEmpty || src.startsWith('about:') || src.toLowerCase().startsWith('javascript:')) continue;
+    final typed = (f.attributes['type'] ?? '').toLowerCase() == 'application/pdf';
+    if (!typed && !looksLikePdfUrl(src)) continue;
+    final u = _resolve(src, base, doc);
+    if (u != null && !found.contains(u)) found.add(u);
+  }
+  return found;
 }
 
 /// The link from a library search or link-resolver page on to the full text (the publisher),

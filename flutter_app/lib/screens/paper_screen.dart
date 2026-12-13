@@ -147,6 +147,37 @@ class _PaperScreenState extends State<PaperScreen> {
     }
   }
 
+  /// A wrong PDF attached and no right one at hand: take it off the paper.
+  Future<void> _removePdf() async {
+    final marks = app.annotations(_paper.id).where((a) => a.type != AnnotationType.note).length;
+    final old = _paper.files.map((f) => f.fileName ?? 'the PDF').join(', ');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove the PDF?'),
+        content: Text([
+          '$old is removed from this paper in Mendeley and from this device. The paper itself stays in your library.',
+          if (marks > 0) '$marks highlights and notes belong to this PDF and will no longer show.',
+        ].join('\n\n')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = 'attach');
+    try {
+      await app.removePdf(_paper);
+      _reload();
+      _snack('PDF removed.');
+    } on MendeleyException catch (e) {
+      _snack(e.message);
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
   /// One article: the library page in the app, the PDF found there goes to Mendeley.
   Future<void> _fromLibrary(String link) async {
     // a free open-access copy first; the library, and last the browser, only when there is none
@@ -361,6 +392,7 @@ class _PaperScreenState extends State<PaperScreen> {
             icon: const Icon(Icons.more_horiz_rounded),
             onSelected: (v) => switch (v) {
               'replace' => _replace(),
+              'removePdf' => _removePdf(),
               'attach' => _attach(),
               'trash' => _trash(),
               _ => null,
@@ -370,6 +402,10 @@ class _PaperScreenState extends State<PaperScreen> {
                 const PopupMenuItem(
                     value: 'replace',
                     child: ListTile(leading: Icon(Icons.swap_horiz_rounded), title: Text('Replace PDF…'))),
+              if (p.files.isNotEmpty)
+                const PopupMenuItem(
+                    value: 'removePdf',
+                    child: ListTile(leading: Icon(Icons.link_off_rounded), title: Text('Remove PDF…'))),
               const PopupMenuItem(
                   value: 'trash',
                   child: ListTile(leading: Icon(Icons.delete_outline_rounded), title: Text('Move to trash'))),

@@ -4,6 +4,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('findPdfLinks', () {
+    test('a PDF shown in a frame (IEEE stamp page) or embedded', () {
+      final stamp = Uri.parse('https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9833766');
+      const html = '<html><body><iframe src="https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?tp=&arnumber=9833766'
+          '&ref=" frameborder=0></iframe><iframe src="about:blank"></iframe></body></html>';
+      expect(findFramedPdfs(html, stamp).single.path, '/stampPDF/getPDF.jsp');
+      expect(findPdfLinks(html, stamp), isEmpty, reason: 'never opened as a page: IEEE sends that to its home page');
+      expect(findFramedPdfs('<embed type="application/pdf" src="/view/file?id=7">', stamp).single,
+          Uri.parse('https://ieeexplore.ieee.org/view/file?id=7'));
+      expect(findFramedPdfs('<iframe src="/ads/banner.html"></iframe>', stamp), isEmpty);
+    });
+
     test('citation_pdf_url comes first', () {
       const html = '''
 <html><head>

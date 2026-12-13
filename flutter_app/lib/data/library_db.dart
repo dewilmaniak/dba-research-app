@@ -309,6 +309,20 @@ class LibraryDb {
     }
   }
 
+  /// Removes [paper]'s PDF(s) in Mendeley and on this device; the paper itself stays.
+  /// Highlights stay with the file in Mendeley's records but no longer show.
+  Future<void> removePdf(MendeleyClient client, Paper paper) async {
+    for (final f in [...paper.files]) {
+      try {
+        await client.deleteFile(f.id);
+      } on MendeleyException catch (e) {
+        if (e.status != 404) rethrow; // already gone
+      }
+      final local = pdfFile(f);
+      if (local.existsSync()) local.deleteSync();
+    }
+  }
+
   // --- highlights and notes ---
 
   List<Annotation> annotations(String documentId) => [
