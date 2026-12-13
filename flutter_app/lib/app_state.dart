@@ -23,6 +23,7 @@ import 'services/ai_tasks.dart';
 import 'services/demo.dart';
 import 'services/pdf_inbox.dart';
 import 'services/secrets.dart';
+import 'services/listen_handler.dart';
 import 'services/speaker.dart';
 
 /// Plain settings (not secret), kept on the device.
@@ -82,6 +83,7 @@ class AppState extends ChangeNotifier {
     await state.rankings.load();
     await state._seedRankings();
     state.speaker.prepareNeural(); // the English voice, once, in the background
+    await ListenHandler.start(state.speaker); // lock screen and headphone controls
     await state.refreshLogin();
     return state;
   }

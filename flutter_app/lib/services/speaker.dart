@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'article.dart';
@@ -80,6 +81,14 @@ class Speaker extends ChangeNotifier {
     if (_ready) return;
     _ready = true;
     await _tts.awaitSpeakCompletion(true);
+    if (Platform.isIOS) {
+      // Reading goes on with the screen locked or another app in front, like a podcast: the
+      // playback category, and the session stays active between sentences.
+      await _tts.setSharedInstance(true);
+      await _tts.autoStopSharedSession(false);
+      await _tts.setIosAudioCategory(
+          IosTextToSpeechAudioCategory.playback, const [], IosTextToSpeechAudioMode.spokenAudio);
+    }
     _tts.setProgressHandler((text, start, end, word) => wordOffset.value = _wordAt = _from + start);
     speed = (await SharedPreferences.getInstance()).getDouble('listen_speed') ?? 1.0;
   }
@@ -116,6 +125,7 @@ class Speaker extends ChangeNotifier {
     await _pickNeural(language);
     state = ListenState.playing;
     notifyListeners();
+    await _holdAudio(true);
     await _loop(run);
   }
 
@@ -264,12 +274,14 @@ class Speaker extends ChangeNotifier {
       await (await SharedPreferences.getInstance()).remove(_key); // finished: start at the top next time
       state = ListenState.idle;
       notifyListeners();
+      await _holdAudio(false);
     }
   }
 
   Future<void> pause() async {
     if (state != ListenState.playing) return;
     state = ListenState.paused;
+    _holdAudio(false).ignore();
     if (neural != null && _audioStarted) {
       notifyListeners();
       await _player!.pause(); // the natural voice pauses mid-sentence and goes on from there
@@ -285,6 +297,7 @@ class Speaker extends ChangeNotifier {
     if (state != ListenState.paused) return;
     state = ListenState.playing;
     notifyListeners();
+    await _holdAudio(true);
     if (neural != null && _audioStarted) {
       await _player!.setPlaybackRate(speed / _pieceSpeed);
       await _player!.resume();
@@ -300,6 +313,7 @@ class Speaker extends ChangeNotifier {
     notifyListeners();
     await _tts.stop();
     await _stopAudio();
+    await _holdAudio(false);
     _clearAhead();
   }
 
@@ -319,6 +333,7 @@ class Speaker extends ChangeNotifier {
       await _stopAudio();
       state = ListenState.playing;
       notifyListeners();
+      await _holdAudio(true);
       await _loop(run);
     } else {
       notifyListeners();
@@ -530,6 +545,59 @@ class Speaker extends ChangeNotifier {
     await _player?.stop();
   }
 
+  AudioPlayer? _keepAlive;
+
+  /// iOS lets an app run in the background only while it plays sound. Between sentences, and while
+  /// the natural voice makes the next one, nothing plays and iOS would stop the app: so a silent
+  /// loop plays under the voice while it reads.
+  Future<void> _holdAudio(bool on) async {
+    if (!Platform.isIOS) return;
+    try {
+      if (on) {
+        if (_keepAlive != null) return;
+        final player = _keepAlive = AudioPlayer();
+        await player.setReleaseMode(ReleaseMode.loop);
+        await player.play(DeviceFileSource(await _silence()));
+      } else {
+        final player = _keepAlive;
+        _keepAlive = null;
+        await player?.stop();
+        await player?.dispose();
+      }
+    } catch (e) {
+      debugPrint('Silent audio not started: $e');
+    }
+  }
+
+  /// A second of silence as a WAV file.
+  static Future<String> _silence() async {
+    final f = File('${(await getTemporaryDirectory()).path}/silence.wav');
+    if (f.existsSync()) return f.path;
+    const rate = 22050;
+    const data = rate * 2; // 16-bit mono, one second
+    final b = ByteData(44 + data);
+    void text(int at, String s) {
+      for (var i = 0; i < s.length; i++) {
+        b.setUint8(at + i, s.codeUnitAt(i));
+      }
+    }
+
+    text(0, 'RIFF');
+    b.setUint32(4, 36 + data, Endian.little);
+    text(8, 'WAVEfmt ');
+    b.setUint32(16, 16, Endian.little);
+    b.setUint16(20, 1, Endian.little); // PCM
+    b.setUint16(22, 1, Endian.little); // mono
+    b.setUint32(24, rate, Endian.little);
+    b.setUint32(28, rate * 2, Endian.little);
+    b.setUint16(32, 2, Endian.little);
+    b.setUint16(34, 16, Endian.little);
+    text(36, 'data');
+    b.setUint32(40, data, Endian.little);
+    await f.writeAsBytes(b.buffer.asUint8List());
+    return f.path;
+  }
+
   void _ensureAudio() {
     _synth ??= NeuralSynth();
   }
@@ -579,6 +647,7 @@ class Speaker extends ChangeNotifier {
   void dispose() {
     _completeSub?.cancel();
     _player?.dispose();
+    _keepAlive?.dispose();
     _synth?.close();
     super.dispose();
   }
