@@ -65,12 +65,40 @@ void main() {
 
     test('each chapter starts with a piece of its own', () {
       final a = articleFromText(_paper(['Introduction', 'Method', 'Results']));
-      final (pieces, chapters) = Speaker.piecesOf(a.text, a.chapters);
+      final (pieces, chapters, _) = Speaker.piecesOf(a.text, a.chapters);
       expect(chapters.map((c) => c.title), ['Abstract', 'Introduction', 'Method', 'Results']);
       for (final c in chapters.skip(1)) {
         expect(pieces[c.piece], startsWith('${c.title}.'));
       }
       expect(pieces.every((p) => p.length <= Speaker.pieceLength * 2), isTrue);
+    });
+  });
+
+  group('paragraphs', () {
+    const raw = 'Firms adapt their routines when markets change and managers notice\n'
+        'the change early enough to act on it before rivals do.\n'
+        'A second paragraph starts here and runs over more than a single line\n'
+        'of the page, as paragraphs in journal articles usually do in print.\n'
+        'Short end.\n'
+        '\n'
+        'The third paragraph follows an empty line and is also rather long here.';
+
+    test('a short line ending a sentence, or an empty line, ends a paragraph', () {
+      final a = articleFromText(raw);
+      expect([for (final o in a.paragraphs) a.text.substring(o, o + 10)], ['A second p', 'The third ']);
+    });
+
+    test('an empty line after every line (as PDFium gives it) and broken words end no paragraph', () {
+      final a = articleFromText(raw.replaceAll('\n', '\r\n').replaceFirst('notice', 'no-\r\ntice short.'));
+      expect([for (final o in a.paragraphs) a.text.substring(o, o + 10)], ['A second p', 'The third ']);
+    });
+
+    test('each paragraph starts with a piece of its own, and forward goes to the next one', () {
+      final a = articleFromText(raw);
+      final (pieces, _, starts) = Speaker.piecesOf(a.text, a.chapters, a.paragraphs);
+      expect(starts.length, 3);
+      expect(pieces[starts[1]], startsWith('A second paragraph'));
+      expect(pieces[starts[2]], startsWith('The third paragraph'));
     });
   });
 
@@ -130,5 +158,39 @@ void main() {
       expect(res.keys, [1]);
       expect(res[1]!.single.left, 'Journal of Things 12 their '.length * 5.0);
     });
+  });
+
+  group('read from here', () {
+    final pieces = [
+      'Introduction.',
+      'Dynamic capabilities enable firms to sense opportunities and seize them.',
+      'They also transform the resource base as markets change over time.',
+    ];
+
+    test('finds the piece a selection starts in, whatever the line breaks and hyphens', () {
+      expect(Speaker.pieceContaining(pieces, 'seize them.\nThey also trans-\nform'), 1);
+      expect(Speaker.pieceContaining(pieces, 'They also transform the resource'), 2);
+      expect(Speaker.pieceContaining(pieces, 'Introduction'), 0);
+    });
+
+    test('a selection reaching into text not read is found by its start', () {
+      expect(Speaker.pieceContaining(pieces, 'transform the resource base as markets 3 Table 1 Firms'), 2);
+    });
+
+    test('a passage that is not read is not found', () {
+      expect(Speaker.pieceContaining(pieces, 'Table 1: descriptive statistics of the sample'), -1);
+      expect(Speaker.pieceContaining(pieces, '  '), -1);
+    });
+  });
+
+  test('a long first sentence starts with a short part, cut at a comma or a space', () {
+    expect(Speaker.quickStartCut('Short enough to be read at once.'), isNull);
+    const long = 'Dynamic capabilities enable firms to sense opportunities, seize them, and transform their '
+        'resources as markets change over time in many industries.';
+    final cut = Speaker.quickStartCut(long)!;
+    expect(cut.first, 'Dynamic capabilities enable firms to sense opportunities, seize them,');
+    expect('${cut.first} ${cut.last}', long);
+    final noComma = 'word ' * 30;
+    expect(Speaker.quickStartCut(noComma)!.first.length, lessThanOrEqualTo(70));
   });
 }

@@ -27,7 +27,7 @@ void main() {
       await tester.runAsync(() async {
         final article = await readArticle(f.path);
         if (article.text.length < 2000) return; // a scan
-        final (pieces, chapters) = Speaker.piecesOf(article.text, article.chapters);
+        final (pieces, chapters, paragraphs) = Speaker.piecesOf(article.text, article.chapters, article.paragraphs);
         final doc = await PdfDocument.openFile(f.path);
         final pages = [for (final p in doc.pages) await p.loadText()]
             .map((t) => PageWords(t?.fullText ?? '', t?.charRects ?? const []))
@@ -43,7 +43,11 @@ void main() {
           }
         }
         print('${f.uri.pathSegments.last.substring(0, 12)}: ${pages.length} pages, ${pieces.length} sentences, '
-            '${(100 * found / pieces.length).round()}% marked, chapters: ${chapters.map((c) => c.title).join(' | ')}');
+            '${(100 * found / pieces.length).round()}% marked, ${paragraphs.length} paragraphs '
+            '(about ${article.text.length ~/ paragraphs.length} letters each), chapters: ${chapters.map((c) => c.title).join(' | ')}');
+        for (final o in article.paragraphs.take(6)) {
+          print('   ¶ ${article.text.substring(o, (o + 70).clamp(0, article.text.length))}');
+        }
         expect(found / pieces.length, greaterThan(0.8));
       });
     }

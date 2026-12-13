@@ -18,12 +18,15 @@ class Chapter {
 
 /// The text of a paper for reading aloud, with its chapters.
 class Article {
-  const Article(this.text, this.chapters);
+  const Article(this.text, this.chapters, {this.paragraphs = const []});
 
   final String text;
 
   /// Empty when the paper has no headings that could be found.
   final List<Chapter> chapters;
+
+  /// Where paragraphs start in [text], as far as the layout of the PDF shows them.
+  final List<int> paragraphs;
 }
 
 Future<Article> readArticle(String path) async {
@@ -41,37 +44,74 @@ Future<Article> readArticle(String path) async {
 }
 
 const _mark = '\u0001'; // put before each heading line, found again after the text is cleaned up
+const _para = '\uE001'; // put after the last line of a paragraph
 
 /// Finds the headings in the raw text of a PDF (one line per line of the page) and cleans the
 /// text up for reading aloud. A heading gets a full stop, so the voice pauses after it.
 Article articleFromText(String raw) {
   final lines = raw.replaceAll('\r', '\n').split('\n');
   final found = findHeadings(lines);
+  for (final end in paragraphEnds(lines)) {
+    lines[end] = '${lines[end]}$_para';
+  }
   for (final h in found) {
     lines[h.line] = '$_mark${h.title}.';
   }
   final cleaned = cleanArticleText(lines.join('\n'));
   final text = StringBuffer();
   final chapters = <Chapter>[];
+  final paragraphs = <int>[];
   var n = 0;
-  for (final part in cleaned.split(_mark)) {
-    if (n > 0) {
-      final h = found[n - 1];
+  for (var i = 0; i < cleaned.length; i++) {
+    final ch = cleaned[i];
+    if (ch == _mark) {
+      final h = found[n++];
       chapters.add(Chapter(h.title, text.length, level: h.level));
+    } else if (ch == _para) {
+      while (i + 1 < cleaned.length && cleaned[i + 1] == ' ') {
+        text.write(' ');
+        i++;
+      }
+      if (paragraphs.isEmpty || paragraphs.last < text.length) paragraphs.add(text.length);
+    } else {
+      text.write(ch);
     }
-    text.write(part);
-    n++;
   }
-  var result = text.toString();
+  final result = text.toString();
+  paragraphs.removeWhere((o) => o >= result.length);
   // a few headings are no help; the text before the first one is the title page and abstract
-  if (chapters.length < 2) return Article(cleaned.replaceAll(_mark, ''), const []);
+  if (chapters.length < 2) return Article(result, const [], paragraphs: paragraphs);
   if (chapters.first.offset > 200) {
     chapters.insert(0, const Chapter('Beginning', 0));
   } else {
     chapters[0] = Chapter(chapters[0].title, 0, level: chapters[0].level);
   }
-  result = result.replaceAll(_mark, '');
-  return Article(result, chapters);
+  return Article(result, chapters, paragraphs: paragraphs);
+}
+
+/// The lines that end a paragraph: followed by an empty line, or ending a sentence well before
+/// the right margin (shorter than most lines of the text).
+List<int> paragraphEnds(List<String> lines) {
+  final text = [for (var i = 0; i < lines.length; i++) if (lines[i].trim().isNotEmpty) i];
+  final lengths = [for (final i in text) lines[i].trim().length].where((n) => n >= 20).toList()..sort();
+  if (lengths.length < 5) return const [];
+  final usual = lengths[(lengths.length * 0.75).floor()]; // a full line
+  // some PDFs put an empty line after every line: then empty lines say nothing
+  final blanks = lines.length - text.length;
+  final blankMeansBreak = blanks < text.length * 0.3;
+  final sentenceEnd = RegExp(r'[.!?:]["”’)\]]*$');
+  final ends = <int>[];
+  for (var k = 0; k < text.length; k++) {
+    final i = text[k];
+    final l = lines[i].trim();
+    // a word broken over the lines, or the next line going on in lower case: the same paragraph
+    if (l.endsWith('-') || l.endsWith('‐')) continue;
+    final next = k + 1 < text.length ? lines[text[k + 1]].trim() : '';
+    if (next.isNotEmpty && next[0] != next[0].toUpperCase()) continue;
+    final blankNext = blankMeansBreak && i + 1 < lines.length && lines[i + 1].trim().isEmpty;
+    if (blankNext || (sentenceEnd.hasMatch(l) && l.length < usual * 0.8)) ends.add(i);
+  }
+  return ends;
 }
 
 class Heading {

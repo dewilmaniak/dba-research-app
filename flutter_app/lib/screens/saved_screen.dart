@@ -151,7 +151,7 @@ class _SavedScreenState extends State<SavedScreen> {
       return;
     }
     await app.speaker.play(
-        id: 'saved:${a.eid}', title: a.title, what: ListenWhat.article, text: article.text, chapters: article.chapters);
+        id: 'saved:${a.eid}', title: a.title, what: ListenWhat.article, text: article.text, chapters: article.chapters, paragraphs: article.paragraphs);
   }
 
   Future<void> _notes(SavedArticle a) async {

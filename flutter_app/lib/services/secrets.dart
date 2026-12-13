@@ -34,9 +34,11 @@ class Secrets {
   static const mendeleyClientSecret = 'mendeley_client_secret';
   static const mendeleyToken = 'mendeley_token';
   static const openAlexKey = 'openalex_api_key';
+  static const anthropicKey = 'anthropic_api_key';
+  static const openAiKey = 'openai_api_key';
 
   /// Shared through iCloud Keychain across the user's Apple devices.
-  static const synced = {scopusKey, scopusInstToken, mendeleyClientId, mendeleyClientSecret, openAlexKey};
+  static const synced = {scopusKey, scopusInstToken, mendeleyClientId, mendeleyClientSecret, openAlexKey, anthropicKey, openAiKey};
 
   static const _syncedIos = IOSOptions(synchronizable: true, accessibility: KeychainAccessibility.first_unlock);
   static const _localIos = IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device);

@@ -93,8 +93,11 @@ class NeuralVoiceStore {
 
 /// The config sherpa-onnx needs for a voice folder.
 sherpa.OfflineTtsConfig ttsConfig(NeuralModel m, String folder) {
-  // half the cores, 2 to 8: on an M-series Mac about 7x faster than speech, on phones it leaves room for the app
-  final threads = (Platform.numberOfProcessors ~/ 2).clamp(2, 8);
+  // Mac: half the cores, 2 to 8 (on an M-series Mac about 7x faster than speech). Phones and tablets:
+  // 4 of 6 cores was fastest on an iPad mini 6 (1.3x faster than speech; 3 cores 1.13x, all 6 1.16x).
+  final threads = Platform.isIOS || Platform.isAndroid
+      ? (Platform.numberOfProcessors - 2).clamp(2, 4)
+      : (Platform.numberOfProcessors ~/ 2).clamp(2, 8);
   if (m.isKokoro) {
     return sherpa.OfflineTtsConfig(
       model: sherpa.OfflineTtsModelConfig(
@@ -160,6 +163,13 @@ class NeuralSynth {
         });
       }();
 
+  /// Loads [model] in the background, so the first sentence does not wait for it.
+  Future<void> warmUp(NeuralModel model, String folder) async {
+    await _start();
+    _queue.insert(0, _Job(-1, model.id, folder, '', 0, 1, ''));
+    _sendNext();
+  }
+
   /// A WAV file of [text], spoken by [speaker] of [model] at [speed] (1.0 = normal).
   Future<String> speak(NeuralModel model, String folder, String text, {int speaker = 0, double speed = 1.0}) async {
     final id = _next++;
@@ -210,6 +220,10 @@ class NeuralSynth {
       try {
         final model = neuralModels.firstWhere((m) => m.id == job.modelId);
         final tts = loaded[job.modelId] ??= sherpa.OfflineTts(ttsConfig(model, job.folder));
+        if (job.text.isEmpty) {
+          replies.send((job.id, null, null)); // only loaded
+          continue;
+        }
         final audio = tts.generate(text: job.text, sid: job.speaker, speed: job.speed);
         if (audio.samples.isEmpty) throw Exception('The voice produced no sound.');
         sherpa.writeWave(filename: job.out, samples: audio.samples, sampleRate: audio.sampleRate);

@@ -50,6 +50,7 @@ class _ListenBarState extends State<ListenBar> {
               ListenWhat.abstract => 'Abstract',
               ListenWhat.highlights => chapter >= 0 ? 'Highlights · ${s.chapters[chapter].title}' : 'Highlights',
               ListenWhat.article => chapter >= 0 ? s.chapters[chapter].title : 'Whole article',
+              ListenWhat.selection => 'Selection',
             },
             '$percent%',
             if (_drag == null && s.preparing) 'preparing voice…',
@@ -99,9 +100,9 @@ class _ListenBarState extends State<ListenBar> {
                     ),
                     const SizedBox(width: 8),
                     IconButton(
-                      tooltip: s.chapters.isEmpty ? 'Back one sentence' : 'Previous chapter',
+                      tooltip: s.paragraphs.length < 2 ? 'Back one sentence' : 'Previous paragraph',
                       icon: const Icon(Icons.skip_previous_rounded),
-                      onPressed: s.chapters.isEmpty ? () => s.skip(-1) : s.previousChapter,
+                      onPressed: s.previousParagraph,
                     ),
                     IconButton.filled(
                       tooltip: playing ? 'Pause' : 'Play',
@@ -111,9 +112,9 @@ class _ListenBarState extends State<ListenBar> {
                       onPressed: playing ? s.pause : s.resume,
                     ),
                     IconButton(
-                      tooltip: s.chapters.isEmpty ? 'Forward one sentence' : 'Next chapter',
+                      tooltip: s.paragraphs.length < 2 ? 'Forward one sentence' : 'Next paragraph',
                       icon: const Icon(Icons.skip_next_rounded),
-                      onPressed: s.chapters.isEmpty ? () => s.skip(1) : s.nextChapter,
+                      onPressed: s.nextParagraph,
                     ),
                     const SizedBox(width: 4),
                     Tooltip(

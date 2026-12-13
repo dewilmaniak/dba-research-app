@@ -1,6 +1,14 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+import '../api/ai.dart';
 
 import '../api/mendeley_auth.dart';
 import '../api/mendeley_errors.dart';
@@ -29,7 +37,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     Secrets.scopusKey: ('Scopus API key', true),
     Secrets.scopusInstToken: ('Scopus institutional token (optional)', true),
     Secrets.openAlexKey: ('OpenAlex API key (optional, for paper sources)', true),
+    Secrets.anthropicKey: ('Claude API key (Anthropic)', true),
+    Secrets.openAiKey: ('OpenAI API key', true),
   };
+  static const _aiKeys = {Secrets.anthropicKey, Secrets.openAiKey};
   final _controllers = {for (final k in _fields.keys) k: TextEditingController()};
   final _isSet = <String, bool>{};
   final _cleared = <String>{};
@@ -98,19 +109,120 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  Widget _prefField(String key, String label, String value) => Padding(
+  Widget _prefField(String key, String label, String value, {int lines = 1, String? hint}) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: TextFormField(
       key: ValueKey('$key:$value'),
       initialValue: value,
-      autocorrect: false,
-      decoration: InputDecoration(labelText: label),
+      autocorrect: lines > 1,
+      minLines: lines,
+      maxLines: lines == 1 ? 1 : lines + 4,
+      decoration: InputDecoration(labelText: label, hintText: hint, alignLabelWithHint: lines > 1),
       onFieldSubmitted: (v) => app.setPref(key, v),
       onChanged: (v) => _prefDrafts[key] = v,
     ),
   );
 
   final _prefDrafts = <String, String>{};
+
+  Widget _keyRow(MapEntry<String, (String, bool)> e) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _controllers[e.key],
+            obscureText: e.value.$2,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(
+              labelText: e.value.$1,
+              hintText: _cleared.contains(e.key)
+                  ? 'will be removed on save'
+                  : (e.value.$2 && _isSet[e.key] == true ? '•••••• saved' : null),
+            ),
+            onChanged: (_) => setState(() => _cleared.remove(e.key)),
+          ),
+        ),
+        const SizedBox(width: 8),
+        TextButton(
+          onPressed: _isSet[e.key] == true && !_cleared.contains(e.key)
+              ? () => setState(() {
+                  _cleared.add(e.key);
+                  _controllers[e.key]!.clear();
+                })
+              : null,
+          child: const Text('Remove'),
+        ),
+      ],
+    ),
+  );
+
+  Future<void> _exportAi(BuildContext context) async {
+    final origin = _boxOf(context);
+    final fields = app.researchProfile.fieldList;
+    final csv = app.aiResults.csv(fields);
+    final dir = Directory(p.join((await getApplicationDocumentsDirectory()).path, 'Reviews'))..createSync(recursive: true);
+    final d = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final file = File(p.join(dir.path, 'Screening and extraction ${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}${two(d.minute)}.csv'));
+    await file.writeAsString('\uFEFF$csv', encoding: utf8); // the mark lets Excel read the letters right
+    await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'text/csv')], sharePositionOrigin: origin));
+  }
+
+  Rect? _boxOf(BuildContext context) {
+    final box = context.findRenderObject() as RenderBox?;
+    return box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  Widget _aiGroup(TextTheme t) {
+    final provider = app.aiProvider;
+    final key = provider == AiProvider.claude ? Secrets.anthropicKey : Secrets.openAiKey;
+    final screened = app.aiResults.all.where((r) => r.$2.containsKey('screening') || r.$2.containsKey('extraction')).length;
+    return _group('AI', subtitle: 'With your own API key', [
+      Text(
+        'Highlights the passages that matter for your research, screens papers against your criteria, '
+        'fills in your data extraction form and writes summaries. It uses your own Claude or OpenAI '
+        'account: the text of the paper you work on is sent there, and the cost goes to that account.',
+        style: t.bodySmall,
+      ),
+      const SizedBox(height: 12),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: SegmentedButton<AiProvider>(
+          segments: [for (final v in AiProvider.values) ButtonSegment(value: v, label: Text(v.label))],
+          selected: {provider},
+          onSelectionChanged: (v) => app.setPref(Prefs.aiProvider, v.first.name),
+        ),
+      ),
+      const SizedBox(height: 12),
+      _keyRow(MapEntry(key, _fields[key]!)),
+      if (provider == AiProvider.openai) _prefField(Prefs.openAiModel, 'OpenAI model', app.openAiModel),
+      Text(provider == AiProvider.claude
+          ? 'Create a key at console.anthropic.com → API keys. The app uses Claude Opus 5.5.'
+          : 'Create a key at platform.openai.com → API keys.', style: t.bodySmall),
+      const SizedBox(height: 16),
+      Text('Your research', style: t.titleSmall),
+      const SizedBox(height: 8),
+      _prefField(Prefs.researchTopic, 'Research topic', app.researchProfile.topic, lines: 2),
+      _prefField(Prefs.researchQuestions, 'Research questions', app.researchProfile.questions, lines: 3),
+      _prefField(Prefs.inclusion, 'Inclusion criteria (one per line)', app.researchProfile.include, lines: 3,
+          hint: 'Peer-reviewed journal article\nEmpirical study of SMEs'),
+      _prefField(Prefs.exclusion, 'Exclusion criteria (one per line)', app.researchProfile.exclude, lines: 3,
+          hint: 'Conference abstracts\nNot in English'),
+      _prefField(Prefs.extractionFields, 'Data extraction form (one field per line)', app.researchProfile.fields, lines: 4),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        FilledButton(onPressed: _saving ? null : _save, child: const Text('Save')),
+        Builder(
+          builder: (context) => OutlinedButton.icon(
+            onPressed: screened == 0 ? null : () => _exportAi(context),
+            icon: const Icon(Icons.table_chart_outlined),
+            label: Text('Export screening and extraction ($screened)'),
+          ),
+        ),
+      ]),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -245,43 +357,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Text('Secret fields stay empty: leave them empty to keep the saved value.', style: t.bodySmall),
                   const SizedBox(height: 12),
                   for (final e in _fields.entries)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _controllers[e.key],
-                              obscureText: e.value.$2,
-                              autocorrect: false,
-                              enableSuggestions: false,
-                              decoration: InputDecoration(
-                                labelText: e.value.$1,
-                                hintText: _cleared.contains(e.key)
-                                    ? 'will be removed on save'
-                                    : (e.value.$2 && _isSet[e.key] == true ? '•••••• saved' : null),
-                              ),
-                              onChanged: (_) => setState(() => _cleared.remove(e.key)),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          TextButton(
-                            onPressed: _isSet[e.key] == true && !_cleared.contains(e.key)
-                                ? () => setState(() {
-                                    _cleared.add(e.key);
-                                    _controllers[e.key]!.clear();
-                                  })
-                                : null,
-                            child: const Text('Remove'),
-                          ),
-                        ],
-                      ),
-                    ),
+                    if (!_aiKeys.contains(e.key)) _keyRow(e),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: FilledButton(onPressed: _saving ? null : _save, child: const Text('Save')),
                   ),
                 ]),
+                _aiGroup(t),
                 _group('Journal rankings', [
                   Text(
                     'Import the AJG (ABS) and VHB-JOURQUAL lists as CSV files. They stay on this device and rate '

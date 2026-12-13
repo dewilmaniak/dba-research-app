@@ -11,12 +11,14 @@ import 'api/mendeley_auth.dart';
 import 'api/mendeley_client.dart';
 import 'api/mendeley_errors.dart';
 import 'api/open_access.dart';
+import 'api/ai.dart';
 import 'api/openalex.dart';
 import 'api/scopus.dart';
 import 'data/annotations.dart';
 import 'data/library_db.dart';
 import 'data/rankings.dart';
 import 'data/research_db.dart';
+import 'services/ai_tasks.dart';
 import 'services/pdf_inbox.dart';
 import 'services/secrets.dart';
 import 'services/speaker.dart';
@@ -27,6 +29,13 @@ class Prefs {
   static const mendeleyFolder = 'mendeley_folder';
   static const libraryLink = 'library_link_template';
   static const keepPdfsOffline = 'keep_pdfs_offline';
+  static const aiProvider = 'ai_provider';
+  static const openAiModel = 'ai_openai_model';
+  static const researchTopic = 'research_topic';
+  static const researchQuestions = 'research_questions';
+  static const inclusion = 'research_inclusion';
+  static const exclusion = 'research_exclusion';
+  static const extractionFields = 'research_extraction_fields';
 }
 
 /// What happened when a search result was added to Mendeley.
@@ -112,6 +121,33 @@ class AppState extends ChangeNotifier {
 
   String get mendeleyFolder => prefs.getString(Prefs.mendeleyFolder) ?? 'DBA Research';
   String get unpaywallEmail => prefs.getString(Prefs.unpaywallEmail) ?? '';
+  // ---- AI with the person's own key ----
+
+  AiProvider get aiProvider =>
+      AiProvider.values.firstWhere((v) => v.name == prefs.getString(Prefs.aiProvider), orElse: () => AiProvider.claude);
+  String get openAiModel => prefs.getString(Prefs.openAiModel) ?? OpenAiClient.defaultModel;
+
+  ResearchProfile get researchProfile => ResearchProfile(
+        topic: prefs.getString(Prefs.researchTopic) ?? '',
+        questions: prefs.getString(Prefs.researchQuestions) ?? '',
+        include: prefs.getString(Prefs.inclusion) ?? '',
+        exclude: prefs.getString(Prefs.exclusion) ?? '',
+        fields: prefs.getString(Prefs.extractionFields) ?? ResearchProfile.defaultFields,
+      );
+
+  late final aiResults = AiResults(prefs);
+
+  /// The client for the chosen AI; throws when its key is missing.
+  late Future<AiClient> Function() ai = () async {
+    final provider = aiProvider;
+    final key = await secrets.read(provider == AiProvider.claude ? Secrets.anthropicKey : Secrets.openAiKey);
+    if (key == null) {
+      throw AiException('Add your ${provider == AiProvider.claude ? 'Claude (Anthropic)' : 'OpenAI'} API key '
+          'in Settings → AI to use this.');
+    }
+    return provider == AiProvider.claude ? ClaudeClient(key) : OpenAiClient(key, model: openAiModel);
+  };
+
   String get libraryLinkTemplate => prefs.getString(Prefs.libraryLink) ?? defaultLibraryLink;
 
   Future<void> setPref(String key, String value) async {

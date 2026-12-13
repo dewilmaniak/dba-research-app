@@ -4,6 +4,8 @@ import 'package:pdfrx/pdfrx.dart';
 
 import '../app_state.dart';
 import '../data/annotations.dart';
+import '../services/ai_tasks.dart';
+import 'ai_panel.dart';
 import '../data/library_db.dart';
 import '../data/pdf_positions.dart';
 import '../services/article.dart';
@@ -71,6 +73,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _speaker.wordOffset.addListener(_onWord);
     _app?.addListener(_onLibrary);
     _loadNotes();
+    _speaker.warmUp(); // the natural voice loads while the PDF opens
     _textDoc.then((doc) {
       for (final page in doc.pages) {
         _origins[page.pageNumber] = pageOrigin(page);
@@ -116,7 +119,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         title: widget.paper.title,
         what: ListenWhat.highlights,
         text: article.text,
-        chapters: article.chapters);
+        chapters: article.chapters, paragraphs: article.paragraphs);
   }
 
   Future<void> _listen() async {
@@ -130,7 +133,53 @@ class _ReaderScreenState extends State<ReaderScreen> {
         title: widget.paper.title,
         what: ListenWhat.article,
         text: article.text,
-        chapters: article.chapters);
+        chapters: article.chapters, paragraphs: article.paragraphs);
+  }
+
+  /// "Read aloud" (just the selected text) and "Read from here" (the article from the selection on).
+  List<Widget> _readButtons(PdfTextSelectionDelegate selection, {bool compact = false, VoidCallback? before}) => [
+        IconButton(
+          tooltip: 'Read the selection aloud',
+          visualDensity: compact ? VisualDensity.compact : null,
+          icon: const Icon(Icons.record_voice_over_outlined, size: 20),
+          onPressed: () {
+            before?.call();
+            _readSelection(selection, onward: false);
+          },
+        ),
+        IconButton(
+          tooltip: 'Read aloud from here',
+          visualDensity: compact ? VisualDensity.compact : null,
+          icon: const Icon(Icons.play_circle_outline, size: 22),
+          onPressed: () {
+            before?.call();
+            _readSelection(selection, onward: true);
+          },
+        ),
+      ];
+
+  Future<void> _readSelection(PdfTextSelectionDelegate selection, {required bool onward}) async {
+    final text = (await selection.getSelectedText()).trim();
+    await selection.clearTextSelection();
+    if (text.isEmpty) return;
+    if (onward) {
+      final article = await readArticle(widget.path);
+      final at = Speaker.pieceContaining(Speaker.piecesOf(article.text, article.chapters, article.paragraphs).$1, text);
+      if (at >= 0) {
+        await _speaker.play(
+            id: widget.paper.id,
+            title: widget.paper.title,
+            what: ListenWhat.article,
+            text: article.text,
+            chapters: article.chapters, paragraphs: article.paragraphs,
+            startAt: at);
+        return;
+      }
+      _snack('This passage is not in the text read aloud (a table, a caption or the references), '
+          'so only the selection is read.');
+    }
+    await _speaker.play(
+        id: widget.paper.id, title: widget.paper.title, what: ListenWhat.selection, text: text, startAt: 0);
   }
 
   void _snack(String msg) {
@@ -284,6 +333,43 @@ class _ReaderScreenState extends State<ReaderScreen> {
     });
   }
 
+  /// Highlights the passages the AI chose, each in the colour of its kind, with the AI's reason as
+  /// its note. Returns how many were found in the PDF; one already highlighted is not added again.
+  Future<int> _highlightPassages(List<AiPassage> passages) async {
+    final doc = await _textDoc;
+    final pages = doc.pages.length;
+    var found = 0;
+    for (final passage in passages) {
+      for (var n = 1; n <= pages; n++) {
+        final page = await _page(doc, n);
+        final next = n < pages ? await _page(doc, n + 1) : null;
+        final at = locateSentence(passage.quote, page, next);
+        if (at == null) continue;
+        final (here, there) = at.lines(page, next);
+        final boxes = [
+          for (final r in here) _origin(n).toMendeley(n, r.left, r.top, r.right, r.bottom),
+          for (final r in there) _origin(n + 1).toMendeley(n + 1, r.left, r.top, r.right, r.bottom),
+        ];
+        if (boxes.isEmpty) break;
+        found++;
+        final already = _notes.any((a) =>
+            a.type == AnnotationType.highlight && a.boxes.isNotEmpty && boxes.contains(a.boxes.first));
+        if (!already) {
+          _app!.addAnnotation({
+            'type': 'highlight',
+            'document_id': widget.paper.id,
+            'filehash': widget.file!.filehash,
+            'color': passage.kind.colour.toJson(),
+            'text': 'AI · ${passage.kind.label}: ${passage.why}',
+            'positions': [for (final b in boxes) b.toJson()],
+          });
+        }
+        break;
+      }
+    }
+    return found;
+  }
+
   Future<void> _addNote(int page, PdfPoint at) async {
     final text = await _editNote(context, title: 'New note');
     if (text == null || text.trim().isEmpty) return;
@@ -368,6 +454,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (quote.isNotEmpty)
               Text('“$quote”', maxLines: 4, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium),
+            if (a.text.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(a.text, style: Theme.of(context).textTheme.bodySmall),
+              ),
             const SizedBox(height: 12),
             Row(children: [
               for (final c in highlightColors)
@@ -517,7 +608,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   Widget? _contextMenu(BuildContext context, PdfViewerContextMenuBuilderParams params) {
-    if (!_annotating || params.contextMenuFor != PdfViewerPart.selectedText) return null;
+    if (params.contextMenuFor != PdfViewerPart.selectedText) return null;
     final delegate = params.textSelectionDelegate;
     return Positioned(
       left: params.anchorA.dx,
@@ -530,19 +621,22 @@ class _ReaderScreenState extends State<ReaderScreen> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              for (final c in highlightColors)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  child: _ColourDot(
-                    colour: c,
-                    selected: c == _colour,
-                    onTap: () {
-                      params.dismissContextMenu();
-                      _highlightSelection(delegate, c);
-                    },
+              if (_annotating) ...[
+                for (final c in highlightColors)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: _ColourDot(
+                      colour: c,
+                      selected: c == _colour,
+                      onTap: () {
+                        params.dismissContextMenu();
+                        _highlightSelection(delegate, c);
+                      },
+                    ),
                   ),
-                ),
-              const SizedBox(width: 4),
+                const SizedBox(width: 4),
+              ],
+              ..._readButtons(delegate, compact: true, before: params.dismissContextMenu),
               IconButton(
                 tooltip: 'Copy',
                 visualDensity: VisualDensity.compact,
@@ -586,7 +680,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       Positioned.fill(child: _viewer()),
       // with a mouse pdfrx shows its menu only on a right click: the colours show here as soon as
       // text is selected
-      if (_annotating && _hasSelection)
+      if (_hasSelection)
         Positioned(
           left: 0,
           right: 0,
@@ -606,6 +700,22 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 selectedIcon: const Icon(Icons.account_tree),
                 onPressed: _toggleSources,
               ),
+            if (app != null)
+              IconButton(
+                tooltip: 'AI: highlights, screening, extraction, summary',
+                icon: const Icon(Icons.auto_awesome_outlined),
+                onPressed: () => showAiPanel(
+                  context,
+                  AiPanel(
+                    app: app,
+                    paperId: widget.paper.id,
+                    title: widget.paper.title,
+                    pdfPath: widget.path,
+                    onHighlight: _annotating ? _highlightPassages : null,
+                    canNote: _annotating,
+                  ),
+                ),
+              ),
             if (_annotating)
               IconButton(
                 tooltip: 'Highlights and notes',
@@ -620,7 +730,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
               listenable: _speaker,
               builder: (context, _) {
                 final active = _speaker.isPlaying(widget.paper.id, ListenWhat.article) ||
-                    _speaker.isPlaying(widget.paper.id, ListenWhat.highlights);
+                    _speaker.isPlaying(widget.paper.id, ListenWhat.highlights) ||
+                    _speaker.isPlaying(widget.paper.id, ListenWhat.selection);
                 if (active) {
                   return IconButton(
                       tooltip: 'Stop reading aloud', icon: const Icon(Icons.stop_circle_outlined), onPressed: _speaker.stop);
@@ -660,18 +771,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Highlight'),
-            const SizedBox(width: 10),
-            for (final c in highlightColors)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3),
-                child: _ColourDot(
-                  colour: c,
-                  selected: c == _colour,
-                  onTap: () => _highlightSelection(_controller.textSelectionDelegate, c),
+            if (_annotating) ...[
+              const Text('Highlight'),
+              const SizedBox(width: 10),
+              for (final c in highlightColors)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: _ColourDot(
+                    colour: c,
+                    selected: c == _colour,
+                    onTap: () => _highlightSelection(_controller.textSelectionDelegate, c),
+                  ),
                 ),
-              ),
-            const SizedBox(width: 6),
+              const SizedBox(width: 6),
+            ],
+            ..._readButtons(_controller.textSelectionDelegate),
             IconButton(
               tooltip: 'Copy',
               icon: const Icon(Icons.copy, size: 20),

@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'article.dart';
 import 'neural_voice.dart';
 
-enum ListenWhat { abstract, article, highlights }
+enum ListenWhat { abstract, article, highlights, selection }
 
 enum ListenState { idle, playing, paused }
 
@@ -54,6 +54,9 @@ class Speaker extends ChangeNotifier {
 
   /// The chapters of the article being read; empty for an abstract or a paper without headings.
   List<ListenChapter> chapters = const [];
+
+  /// The pieces where paragraphs start (chapters too).
+  List<int> paragraphs = const [];
   double speed = 1.0;
   int _run = 0; // a new run stops the loop of the previous one
 
@@ -83,13 +86,16 @@ class Speaker extends ChangeNotifier {
 
   bool isPlaying(String id, ListenWhat w) => paperId == id && what == w && state != ListenState.idle;
 
-  /// Start (or continue where it stopped) reading [text] of paper [id].
+  /// Start (or continue where it stopped) reading [text] of paper [id]; with [startAt], from that
+  /// piece of [piecesOf] instead.
   Future<void> play({
     required String id,
     required String title,
     required ListenWhat what,
     required String text,
     List<Chapter> chapters = const [],
+    List<int> paragraphs = const [],
+    int? startAt,
   }) async {
     await _setup();
     final run = ++_run;
@@ -99,10 +105,10 @@ class Speaker extends ChangeNotifier {
     paperId = id;
     this.title = title;
     this.what = what;
-    _split(text, chapters);
+    _split(text, chapters, paragraphs);
     _from = _wordAt = 0;
-    final saved = (await SharedPreferences.getInstance()).getInt(_key) ?? 0;
-    index = saved < pieces.length ? saved : 0;
+    final saved = startAt ?? (await SharedPreferences.getInstance()).getInt(_key) ?? 0;
+    index = saved >= 0 && saved < pieces.length ? saved : 0;
     final language = guessLanguage(text);
     await _tts.setLanguage(language);
     await _useBestVoice(language);
@@ -113,30 +119,71 @@ class Speaker extends ChangeNotifier {
     await _loop(run);
   }
 
-  String get _key => 'listen2:$paperId:${what.name}'; // 2: since pieces are sentences
+  String get _key => 'listen3:$paperId:${what.name}'; // 3: since paragraphs start pieces of their own
 
-  void _split(String text, List<Chapter> found) {
-    final (p, c) = piecesOf(text, found);
+  void _split(String text, List<Chapter> found, List<int> paragraphStarts) {
+    final (p, c, g) = piecesOf(text, found, paragraphStarts);
     pieces = p;
     chapters = c;
+    paragraphs = g;
   }
 
-  /// Pieces chapter by chapter, so each chapter starts with a piece of its own.
-  static (List<String>, List<ListenChapter>) piecesOf(String text, List<Chapter> found) {
+  /// Pieces chapter by chapter and paragraph by paragraph, so each starts with a piece of its own;
+  /// with the chapters and the pieces where paragraphs start (chapters too, and always piece 0).
+  static (List<String>, List<ListenChapter>, List<int>) piecesOf(String text, List<Chapter> found,
+      [List<int> paragraphStarts = const []]) {
+    final useChapters = found.length >= 2;
+    final cuts = <int>{0, if (useChapters) for (final c in found) c.offset, ...paragraphStarts}
+        .where((o) => o >= 0 && o < text.length)
+        .toList()
+      ..sort();
     final all = <String>[];
     final list = <ListenChapter>[];
-    for (var k = 0; k < found.length; k++) {
-      final end = k + 1 < found.length ? found[k + 1].offset : text.length;
-      final part = splitForSpeech(text.substring(found[k].offset, end), maxLength: pieceLength);
+    final starts = <int>[];
+    var k = 0;
+    for (var j = 0; j < cuts.length; j++) {
+      final end = j + 1 < cuts.length ? cuts[j + 1] : text.length;
+      final part = splitForSpeech(text.substring(cuts[j], end), maxLength: pieceLength);
+      // the chapters that start here
+      while (useChapters && k < found.length && found[k].offset <= cuts[j]) {
+        if (found[k].offset == cuts[j] && part.isNotEmpty) list.add(ListenChapter(found[k].title, found[k].level, all.length));
+        k++;
+      }
       if (part.isEmpty) continue;
-      list.add(ListenChapter(found[k].title, found[k].level, all.length));
+      starts.add(all.length);
       all.addAll(part);
     }
-    if (list.length < 2) return (splitForSpeech(text, maxLength: pieceLength), const []);
-    return (all, list);
+    return (all, list.length < 2 ? const <ListenChapter>[] : list, starts);
   }
 
   static const pieceLength = 220;
+
+  /// The piece of [pieces] where [passage] starts, whatever the line breaks, hyphens and spaces;
+  /// -1 when it is not in them (a table, a caption or the references, left out of the text read).
+  static int pieceContaining(List<String> pieces, String passage) {
+    String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+    final target = norm(passage);
+    if (target.isEmpty) return -1;
+    final starts = <int>[];
+    final all = StringBuffer();
+    for (final piece in pieces) {
+      starts.add(all.length);
+      all.write(norm(piece));
+    }
+    final text = all.toString();
+    // its start; shorter when the selection reaches into something not read (a footnote mark)
+    var at = -1;
+    for (var n = target.length.clamp(0, 60); at < 0 && n >= 12; n -= 12) {
+      at = text.indexOf(target.substring(0, n));
+    }
+    if (at < 0 && target.length < 12) at = text.indexOf(target);
+    if (at < 0) return -1;
+    var i = 0;
+    while (i + 1 < starts.length && starts[i + 1] <= at) {
+      i++;
+    }
+    return i;
+  }
 
   /// The chapter piece [i] belongs to, or -1 without chapters.
   int chapterOf(int i) {
@@ -161,6 +208,20 @@ class Speaker extends ChangeNotifier {
     final c = chapterOf(index);
     final start = chapters[c].piece;
     await seek(index - start > 1 || c == 0 ? start : chapters[c - 1].piece);
+  }
+
+  /// Back to the start of this paragraph, or to the previous one when it just began.
+  Future<void> previousParagraph() async {
+    if (paragraphs.length < 2) return skip(-1);
+    final start = paragraphs.lastWhere((p) => p <= index, orElse: () => 0);
+    await seek(index > start ? start : paragraphs.lastWhere((p) => p < start, orElse: () => 0));
+  }
+
+  /// On to the next paragraph (a chapter starts one too).
+  Future<void> nextParagraph() async {
+    if (paragraphs.length < 2) return skip(1);
+    final next = paragraphs.where((p) => p > index).firstOrNull;
+    if (next != null) await seek(next);
   }
 
   Future<void> nextChapter() async {
@@ -289,18 +350,35 @@ class Speaker extends ChangeNotifier {
 
   // ---- built-in natural voice ----
 
+  /// When nothing is made ahead (at the start, after a jump), the listener waits for the whole first
+  /// sentence to be made: a long one takes many seconds on a phone. So a long sentence is cut at a
+  /// comma or a space after its first words: the voice starts with that short part while the rest is
+  /// made. It stays one sentence: jumps and the saved place count whole sentences.
+  /// [sentence] as a short first part and the rest, or null when it is short enough already.
+  static List<String>? quickStartCut(String sentence) {
+    if (sentence.length <= 90) return null;
+    for (final mark in [', ', '; ', ': ', ' – ', ' ']) {
+      final k = sentence.lastIndexOf(mark, 70);
+      if (k >= 25) return [sentence.substring(0, k + mark.length).trim(), sentence.substring(k + mark.length).trim()];
+    }
+    return null;
+  }
+
   /// Speaks piece [index] with the natural voice. False when stopped, replaced or paused before it played.
   Future<bool> _speakNeural(int run) async {
     final i = index;
     final first = !_ahead.containsKey(i);
+    final cut = _ahead.isEmpty ? quickStartCut(pieces[i]) : null;
     preparing = true;
     // show "preparing" only when the listener actually waits, not for a piece that is ready
     Timer(const Duration(milliseconds: 300), () {
       if (preparing) notifyListeners();
     });
     final wait = Stopwatch()..start();
-    final path = await _wav(i);
-    final madeAt = _madeAt[i] ?? speed;
+    final madeAt = cut == null ? (_madeAt[i] ?? speed) : speed;
+    final head = cut == null ? null : _make(cut[0]);
+    final tail = cut == null ? null : _make(cut[1]); // made while the first part plays
+    final path = await (head ?? _wav(i));
     // A piece made ahead should be ready when the previous one ends. If the listener keeps waiting,
     // this device is too slow for the voice: the device's own voice takes over.
     if (!first && wait.elapsed > const Duration(seconds: 2) && ++_stalls >= 3) {
@@ -314,17 +392,54 @@ class Speaker extends ChangeNotifier {
     notifyListeners();
     if (run != _run || state != ListenState.playing) {
       if (state == ListenState.paused && run == _run) _run++; // paused while preparing: resume starts here again
+      if (cut != null) _drop([Future.value(path), tail!]);
       return false;
     }
     _pieceSpeed = madeAt;
-    await _playToEnd(path);
-    _forget(i);
+    if (cut == null) {
+      await _playToEnd(path);
+      _forget(i);
+      return run == _run;
+    }
+    await _playToEnd(path, text: cut[0]);
+    _drop([Future.value(path)]);
+    if (run != _run) {
+      _drop([tail!]);
+      return false;
+    }
+    final rest = await tail!;
+    if (run != _run || state == ListenState.idle) {
+      _drop([Future.value(rest)]);
+      return false;
+    }
+    await _playToEnd(rest, text: cut[1], base: pieces[i].length - cut[1].length);
+    _drop([Future.value(rest)]);
     return run == _run;
+  }
+
+  /// A WAV for a part of a sentence, outside the sentences made ahead.
+  Future<String> _make(String text) {
+    final f = _synth!.speak(neural!, neuralStore!.folder(neural!), text, speaker: neural!.speaker, speed: speed);
+    f.ignore(); // errors are handled where the part is played
+    return f;
+  }
+
+  void _drop(List<Future<String>> wavs) {
+    for (final w in wavs) {
+      w.then<void>((path) async {
+        try {
+          await File(path).delete();
+        } on FileSystemException {
+          // already gone
+        }
+      }, onError: (_) {}).ignore();
+    }
   }
 
   /// Plays a WAV and returns when it has ended. If the player never reports the end (it happens),
   /// the known length of the sound decides, so reading never hangs. Paused time does not count.
-  Future<void> _playToEnd(String path) async {
+  /// [text] is the part of the sentence the WAV holds, starting at letter [base] of the sentence.
+  Future<void> _playToEnd(String path, {String? text, int base = 0}) async {
     final done = _pieceDone = Completer<void>();
     final length = wavDuration(path);
     _audioStarted = true;
@@ -357,13 +472,14 @@ class Speaker extends ChangeNotifier {
     }
     if (state == ListenState.paused) await _player!.pause(); // paused while it was starting
     final played = Stopwatch()..start();
-    final piece = index < pieces.length ? pieces[index] : '';
+    final whole = index < pieces.length ? pieces[index] : '';
+    final piece = text ?? whole;
     while (!done.isCompleted) {
       await Future.any([done.future, Future<void>.delayed(const Duration(milliseconds: 90))]);
       // the word now: the share of the sound played, as a share of the sentence's letters
-      if (length != null && length.inMicroseconds > 0 && piece.isNotEmpty) {
+      if (length != null && length.inMicroseconds > 0 && piece.isNotEmpty && whole.isNotEmpty) {
         final share = played.elapsed.inMicroseconds * (speed / _pieceSpeed) / length.inMicroseconds;
-        wordOffset.value = (share.clamp(0.0, 1.0) * piece.length).floor().clamp(0, piece.length - 1);
+        wordOffset.value = (base + (share.clamp(0.0, 1.0) * piece.length).floor()).clamp(0, whole.length - 1);
       }
       if (state == ListenState.paused) {
         played.stop();
@@ -427,6 +543,15 @@ class Speaker extends ChangeNotifier {
     if (m == null || neuralStore == null || !neuralStore!.installed(m)) return;
     _ensureAudio();
     neural = m;
+  }
+
+  /// Loads the English natural voice in the background (when it is downloaded), so reading starts
+  /// sooner: called when a paper opens.
+  void warmUp() {
+    final m = neuralModelFor('en');
+    if (m == null || neuralStore == null || !neuralStore!.installed(m)) return;
+    _ensureAudio();
+    _synth!.warmUp(m, neuralStore!.folder(m)).ignore();
   }
 
   bool _fetching = false;

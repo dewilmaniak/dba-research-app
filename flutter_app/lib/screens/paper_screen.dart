@@ -57,6 +57,7 @@ class _PaperScreenState extends State<PaperScreen> {
     }
     String text;
     var chapters = const <Chapter>[];
+    var paragraphs = const <int>[];
     if (what == ListenWhat.abstract) {
       text = '${p.title}. ${p.abstract ?? ''}';
     } else if (what == ListenWhat.highlights) {
@@ -88,6 +89,7 @@ class _PaperScreenState extends State<PaperScreen> {
         final article = await readArticle(file.path);
         text = article.text;
         chapters = article.chapters;
+        paragraphs = article.paragraphs;
       } on MendeleyException catch (e) {
         _snack(e.message);
         return;
@@ -102,7 +104,7 @@ class _PaperScreenState extends State<PaperScreen> {
         return;
       }
     }
-    app.speaker.play(id: p.id, title: p.title, what: what, text: text, chapters: chapters);
+    app.speaker.play(id: p.id, title: p.title, what: what, text: text, chapters: chapters, paragraphs: paragraphs);
   }
 
   Future<void> _attach() async {
