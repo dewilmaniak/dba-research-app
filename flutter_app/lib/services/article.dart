@@ -43,13 +43,14 @@ Future<Article> readArticle(String path) async {
   }
 }
 
-const _mark = '\u0001'; // put before each heading line, found again after the text is cleaned up
+const _mark = '\uE000'; // put before each heading line, found again after the text is cleaned up
 const _para = '\uE001'; // put after the last line of a paragraph
 
 /// Finds the headings in the raw text of a PDF (one line per line of the page) and cleans the
 /// text up for reading aloud. A heading gets a full stop, so the voice pauses after it.
 Article articleFromText(String raw) {
-  final lines = raw.replaceAll('\r', '\n').split('\n');
+  // PDFs may hold these private characters themselves (and U+0001, the mark used before)
+  final lines = raw.replaceAll(RegExp('[\u0001\uE000\uE001]'), '').replaceAll('\r', '\n').split('\n');
   final found = findHeadings(lines);
   for (final end in paragraphEnds(lines)) {
     lines[end] = '${lines[end]}$_para';
@@ -64,7 +65,7 @@ Article articleFromText(String raw) {
   var n = 0;
   for (var i = 0; i < cleaned.length; i++) {
     final ch = cleaned[i];
-    if (ch == _mark) {
+    if (ch == _mark && n < found.length) {
       final h = found[n++];
       chapters.add(Chapter(h.title, text.length, level: h.level));
     } else if (ch == _para) {

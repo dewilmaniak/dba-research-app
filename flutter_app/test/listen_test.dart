@@ -75,6 +75,21 @@ void main() {
   });
 
   group('paragraphs', () {
+    test('control characters in the PDF text (as in some APA PDFs) do not break the headings', () {
+      final raw = [
+        'Introduction',
+        'Intrusive images \u0001are common in many disorders and they matter a great deal.',
+        '\u0001Method\uE000',
+        'We asked patients about their images and recorded how often they came back.',
+        'Results',
+        'Most patients reported vivid images that came back many times a week.',
+      ].join('\r\n');
+      final a = articleFromText(raw);
+      expect(a.text, isNot(contains('\u0001')));
+      expect(a.text, contains('Intrusive images are common'));
+      expect(a.chapters.map((c) => c.title), containsAll(['Method', 'Results']));
+    });
+
     const raw = 'Firms adapt their routines when markets change and managers notice\n'
         'the change early enough to act on it before rivals do.\n'
         'A second paragraph starts here and runs over more than a single line\n'
