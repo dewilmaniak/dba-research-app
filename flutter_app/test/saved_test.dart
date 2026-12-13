@@ -29,6 +29,20 @@ void main() {
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
+  test('abstract: kept, not lost when saved again off campus; old databases get the column', () {
+    final raw = sqlite3.openInMemory()
+      ..execute('''CREATE TABLE saved_articles (
+        eid TEXT PRIMARY KEY, doi TEXT, title TEXT NOT NULL, authors TEXT, year INTEGER, journal TEXT,
+        issn TEXT, eissn TEXT, cited_by INTEGER, open_access INTEGER, ajg TEXT, vhb TEXT,
+        status TEXT DEFAULT 'shortlisted', pdf_path TEXT, mendeley_id TEXT, pdf_in_mendeley INTEGER DEFAULT 0,
+        notes TEXT, added_at INTEGER, awaiting_since INTEGER)''');
+    final old = ResearchDb(raw, '${tmp.path}/pdfs');
+    old.save(Article(eid: 'e1', title: 'T', abstract: 'Firms adapt.'));
+    old.save(Article(eid: 'e1', title: 'T'));
+    expect(old.get('e1')!.abstract, 'Firms adapt.');
+    expect(old.get('e1')!.toArticle().abstract, 'Firms adapt.');
+  });
+
   test('shortlist: save, notes, waiting, PDF, Mendeley, remove', () async {
     db.save(_article('e1', doi: '10.1/a', cites: 5));
     db.save(_article('e2', cites: 50));

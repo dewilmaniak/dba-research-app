@@ -11,6 +11,8 @@ import 'package:http/testing.dart';
 
 void main() {
   group('Scopus', () {
+    setUp(() => ScopusClient.completeRefusedUntil = null);
+
     test('builds the query like the desktop app', () {
       expect(
         buildQuery('dynamic capabilities', yearFrom: 2015, yearTo: 2024, subjectAreas: ['BUSI'], docTypes: ['ar', 're']),
@@ -59,6 +61,73 @@ void main() {
       expect(a.year, 2007);
       expect(a.openAccess, isTrue);
       expect(a.citedByUrl, contains('scp=8500000'));
+    });
+
+    test('campus access: abstracts and all authors from the COMPLETE view', () async {
+      final views = <String>[];
+      final client = MockClient((req) async {
+        views.add(req.url.queryParameters['view']!);
+        return http.Response(
+            jsonEncode({
+              'search-results': {
+                'opensearch:totalResults': '1',
+                'entry': [
+                  {
+                    'eid': '2-s2.0-1',
+                    'dc:title': 'Dynamic capabilities',
+                    'dc:creator': 'Teece D.J.',
+                    'author': [
+                      {'authname': 'Teece D.J.'},
+                      {'authname': 'Pisano G.'},
+                    ],
+                    'dc:description': '  This paper   explains how firms adapt. © 1997 John Wiley & Sons, Ltd.',
+                  }
+                ],
+              }
+            }),
+            200);
+      });
+      final r = await ScopusClient(apiKey: 'k', client: client).search('q', maxResults: 10);
+      expect(views, ['COMPLETE']);
+      expect(r.withAbstracts, isTrue);
+      expect(r.articles.single.abstract, 'This paper explains how firms adapt.');
+      expect(r.articles.single.authors, ['Teece D.J.', 'Pisano G.']);
+      expect(documentBody(r.articles.single, null)['abstract'], 'This paper explains how firms adapt.');
+    });
+
+    test('off campus: falls back to STANDARD and asks for COMPLETE again only later', () async {
+      final views = <String>[];
+      final client = MockClient((req) async {
+        final view = req.url.queryParameters['view']!;
+        views.add(view);
+        if (view == 'COMPLETE') return http.Response('{"service-error":{}}', 401);
+        return http.Response(
+            jsonEncode({
+              'search-results': {
+                'opensearch:totalResults': '1',
+                'entry': [
+                  {'eid': '2-s2.0-1', 'dc:title': 'Paper', 'dc:creator': 'Teece D.J.'}
+                ],
+              }
+            }),
+            200);
+      });
+      final scopus = ScopusClient(apiKey: 'k', client: client);
+      final r = await scopus.search('q', maxResults: 10);
+      expect(r.withAbstracts, isFalse);
+      expect(r.articles.single.abstract, isNull);
+      await scopus.search('q', maxResults: 10);
+      expect(views, ['COMPLETE', 'STANDARD', 'STANDARD']);
+      ScopusClient.completeRefusedUntil = DateTime.now().subtract(const Duration(seconds: 1));
+      await scopus.search('q', maxResults: 10);
+      expect(views.last, 'STANDARD');
+      expect(views[3], 'COMPLETE');
+    });
+
+    test('abstract cleaning', () {
+      expect(cleanAbstract('Abstract: Firms differ. Copyright © 2010 Elsevier.'), 'Firms differ.');
+      expect(cleanAbstract('   '), isNull);
+      expect(cleanAbstract(null), isNull);
     });
 
     test('explains a rejected key', () async {

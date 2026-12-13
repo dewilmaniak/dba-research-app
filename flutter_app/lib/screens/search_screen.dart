@@ -235,7 +235,8 @@ class _SearchScreenState extends State<SearchScreen> {
                         child: Text(
                           '${_result!.total} results in Scopus, ${_result!.articles.length} fetched, ${shown.length} shown'
                           '${_quality > 0 ? ' with journal quality ${levelLabel[_quality]}' : ''}.'
-                          '${_quality > 0 && !app.rankings.loaded ? ' No ranking lists loaded yet: import them in Settings.' : ''}',
+                          '${_quality > 0 && !app.rankings.loaded ? ' No ranking lists loaded yet: import them in Settings.' : ''}'
+                          '${_result!.withAbstracts ? ' Abstracts from Scopus (campus access).' : ' Abstracts appear when you are on the university network or its VPN.'}',
                           style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                         ),
                       ),

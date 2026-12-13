@@ -83,6 +83,7 @@ class ArticleTile extends StatelessWidget {
                     label: const Text('Mendeley'),
                   ),
           ]),
+          if (a.abstract != null) AbstractText(a.abstract!),
           const SizedBox(height: 10),
           Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
             if (a.ajg != null) RatingBadge('AJG ${a.ajg}', top: isTopRating(ajg: a.ajg)),
@@ -129,6 +130,42 @@ class ArticleTile extends StatelessWidget {
             if (libraryUrl != null) link('Library', libraryUrl!),
           ]),
         ]),
+      ),
+    );
+  }
+}
+
+/// An abstract, three lines until tapped.
+class AbstractText extends StatefulWidget {
+  const AbstractText(this.text, {super.key});
+  final String text;
+
+  @override
+  State<AbstractText> createState() => _AbstractTextState();
+}
+
+class _AbstractTextState extends State<AbstractText> {
+  var _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final sc = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, right: 6),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: () => setState(() => _open = !_open),
+        child: Tooltip(
+          message: _open ? 'Show less' : 'Show the whole abstract',
+          waitDuration: const Duration(milliseconds: 600),
+          child: Text(
+            widget.text,
+            maxLines: _open ? null : 3,
+            overflow: _open ? TextOverflow.visible : TextOverflow.ellipsis,
+            style: t.bodySmall?.copyWith(height: 1.45, color: sc.onSurface.withValues(alpha: 0.85)),
+          ),
+        ),
       ),
     );
   }

@@ -26,6 +26,7 @@ class Article {
     this.eissn,
     this.citedBy = 0,
     this.openAccess = false,
+    this.abstract,
   });
 
   final String eid;
@@ -38,6 +39,9 @@ class Article {
   final String? eissn;
   final int citedBy;
   final bool openAccess;
+
+  /// The abstract; Scopus gives it only with campus access (the university network or its VPN).
+  final String? abstract;
 
   String? ajg;
   String? vhb;
@@ -55,19 +59,35 @@ class Article {
   factory Article.fromEntry(Map<String, dynamic> e) {
     final doi = e['prism:doi'] as String?;
     final date = e['prism:coverDate'] as String?;
+    // The COMPLETE view lists every author; STANDARD only the first.
+    final all = [
+      for (final a in (e['author'] as List?) ?? const [])
+        if (a is Map && (a['authname'] as String?)?.trim().isNotEmpty == true) (a['authname'] as String).trim(),
+    ];
     return Article(
       eid: e['eid'] as String,
       doi: doi?.toLowerCase(),
       title: (e['dc:title'] as String?) ?? 'Untitled',
-      authors: [if (e['dc:creator'] != null) e['dc:creator'] as String],
+      authors: all.isNotEmpty ? all : [if (e['dc:creator'] != null) e['dc:creator'] as String],
       year: date != null && date.length >= 4 ? int.tryParse(date.substring(0, 4)) : null,
       journal: e['prism:publicationName'] as String?,
       issn: formatIssn(e['prism:issn'] as String?),
       eissn: formatIssn(e['prism:eIssn'] as String?),
       citedBy: int.tryParse('${e['citedby-count'] ?? 0}') ?? 0,
       openAccess: ['1', 'true'].contains('${e['openaccess'] ?? '0'}'),
+      abstract: cleanAbstract(e['dc:description'] as String?),
     );
   }
+}
+
+/// The abstract without the publisher's copyright line ("© 2020 Elsevier Ltd. All rights reserved.").
+String? cleanAbstract(String? v) {
+  if (v == null) return null;
+  var s = v.replaceAll(RegExp(r'\s+'), ' ').trim();
+  s = s.replaceFirst(RegExp(r'^(Abstract|Summary)[:.]?\s+', caseSensitive: false), '');
+  final c = RegExp(r'\s*(©|\(c\)\s*\d{4}|Copyright ©?\s*\d{4}).*$', caseSensitive: false).firstMatch(s);
+  if (c != null && c.start > 0) s = s.substring(0, c.start).trim();
+  return s.isEmpty ? null : s;
 }
 
 String? formatIssn(String? v) {
@@ -89,10 +109,13 @@ String buildQuery(String keywords,
 }
 
 class SearchResult {
-  SearchResult(this.query, this.total, this.articles);
+  SearchResult(this.query, this.total, this.articles, {this.withAbstracts = false});
   final String query;
   final int total;
   final List<Article> articles;
+
+  /// Whether Scopus gave the abstracts, i.e. the search ran with campus access.
+  final bool withAbstracts;
 }
 
 /// Scopus Search API and Serial Title API (CiteScore), with the person's own Elsevier key.
@@ -118,8 +141,28 @@ class ScopusClient {
     }
   }
 
-  /// Most cited first, 25 per request (the maximum of the STANDARD view).
+  /// Until when the COMPLETE view (with abstracts) is known to be refused: without campus access
+  /// Scopus answers it with 401. Checked again after a few minutes, as the VPN may come on.
+  static DateTime? completeRefusedUntil;
+
+  /// Most cited first, 25 per request. Tries the COMPLETE view (abstracts, all authors) first, which
+  /// Scopus allows only from the university network, its VPN or with an institutional token; else
+  /// the STANDARD view.
   Future<SearchResult> search(String query, {int maxResults = 100}) async {
+    final until = completeRefusedUntil;
+    if (until == null || DateTime.now().isAfter(until)) {
+      final r = await _search(query, maxResults, 'COMPLETE');
+      if (r != null) {
+        completeRefusedUntil = null;
+        return r;
+      }
+      completeRefusedUntil = DateTime.now().add(const Duration(minutes: 5));
+    }
+    return (await _search(query, maxResults, 'STANDARD'))!;
+  }
+
+  /// Null when the view is refused (only for COMPLETE: STANDARD refused means a wrong key).
+  Future<SearchResult?> _search(String query, int maxResults, String view) async {
     final articles = <Article>[];
     var total = 0;
     var start = 0;
@@ -129,9 +172,10 @@ class ScopusClient {
         'start': '$start',
         'count': '${(maxResults - start).clamp(1, 25)}',
         'sort': '-citedby-count',
-        'view': 'STANDARD',
+        'view': view,
       }));
       if (r.statusCode == 401 || r.statusCode == 403) {
+        if (view == 'COMPLETE') return null;
         throw const ScopusException('Scopus did not accept the API key. Check it in Settings.');
       }
       if (r.statusCode == 429) throw const ScopusException('Scopus quota reached. Please try again later.');
@@ -144,7 +188,7 @@ class ScopusClient {
       start += entries.length;
       if (start >= total) break;
     }
-    return SearchResult(query, total, articles);
+    return SearchResult(query, total, articles, withAbstracts: view == 'COMPLETE');
   }
 
   /// CiteScore of a journal, or null; retried a few times when Scopus throttles.

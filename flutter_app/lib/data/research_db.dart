@@ -26,6 +26,7 @@ class SavedArticle {
   String? get issn => row['issn'] as String?;
   int get citedBy => row['cited_by'] as int? ?? 0;
   bool get openAccess => row['open_access'] == 1;
+  String? get abstract => row['abstract'] as String?;
   String? get ajg => row['ajg'] as String?;
   String? get vhb => row['vhb'] as String?;
   SavedStatus get status => SavedStatus.values.asNameMap()[row['status']] ?? SavedStatus.shortlisted;
@@ -52,6 +53,7 @@ class SavedArticle {
         eissn: row['eissn'] as String?,
         citedBy: citedBy,
         openAccess: openAccess,
+        abstract: abstract,
       )
         ..ajg = ajg
         ..vhb = vhb;
@@ -104,6 +106,8 @@ class ResearchDb {
         id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, keywords TEXT, raw INTEGER, query TEXT,
         filters TEXT, total INTEGER, fetched INTEGER, kept INTEGER);
     ''');
+    final columns = {for (final r in db.select('PRAGMA table_info(saved_articles)')) r['name'] as String};
+    if (!columns.contains('abstract')) db.execute('ALTER TABLE saved_articles ADD COLUMN abstract TEXT');
   }
 
   final Database db;
@@ -122,11 +126,12 @@ class ResearchDb {
   Set<String> savedIds() => {for (final r in db.select('SELECT eid FROM saved_articles')) r['eid'] as String};
 
   void save(Article a) => db.execute('''
-      INSERT INTO saved_articles (eid, doi, title, authors, year, journal, issn, eissn, cited_by, open_access, ajg, vhb, added_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(eid) DO UPDATE SET cited_by = excluded.cited_by, ajg = excluded.ajg, vhb = excluded.vhb''', [
+      INSERT INTO saved_articles (eid, doi, title, authors, year, journal, issn, eissn, cited_by, open_access, ajg, vhb, added_at, abstract)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(eid) DO UPDATE SET cited_by = excluded.cited_by, ajg = excluded.ajg, vhb = excluded.vhb,
+        abstract = COALESCE(excluded.abstract, saved_articles.abstract)''', [
         a.eid, a.doi, a.title, jsonEncode(a.authors), a.year, a.journal, a.issn, a.eissn, a.citedBy,
-        a.openAccess ? 1 : 0, a.ajg, a.vhb, DateTime.now().millisecondsSinceEpoch,
+        a.openAccess ? 1 : 0, a.ajg, a.vhb, DateTime.now().millisecondsSinceEpoch, a.abstract,
       ]);
 
   void remove(String eid) {

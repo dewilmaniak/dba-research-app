@@ -14,6 +14,7 @@ import '../data/research_db.dart';
 import '../services/pdf_inbox.dart';
 import '../services/article.dart';
 import '../services/speaker.dart';
+import 'article_tile.dart';
 import 'library_pdf_screen.dart';
 import 'reader_screen.dart';
 
@@ -272,6 +273,7 @@ class _SavedScreenState extends State<SavedScreen> {
                   ].join(' · '),
                   style: t.bodySmall?.copyWith(color: sc.onSurfaceVariant),
                 ),
+                if (a.abstract != null) AbstractText(a.abstract!),
               ]),
             ),
             if (busy)
@@ -384,6 +386,7 @@ Paper _asPaper(SavedArticle a) => Paper({
       'title': a.title,
       'year': a.year,
       'source': a.journal,
+      'abstract': ?a.abstract,
       'identifiers': {'doi': ?a.doi},
       'authors': [for (final n in a.authors) {'last_name': n}],
     }, const []);
