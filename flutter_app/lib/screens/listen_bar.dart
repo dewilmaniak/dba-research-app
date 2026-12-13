@@ -107,7 +107,13 @@ class _ListenBarState extends State<ListenBar> {
                     IconButton.filled(
                       tooltip: playing ? 'Pause' : 'Play',
                       iconSize: 28,
-                      style: IconButton.styleFrom(shape: const CircleBorder(), fixedSize: const Size(48, 48)),
+                      // the theme's muted icon colour is for plain icon buttons: here the icon must stand out
+                      style: IconButton.styleFrom(
+                        shape: const CircleBorder(),
+                        fixedSize: const Size(48, 48),
+                        backgroundColor: scheme.primary,
+                        foregroundColor: scheme.onPrimary,
+                      ),
                       icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
                       onPressed: playing ? s.pause : s.resume,
                     ),
