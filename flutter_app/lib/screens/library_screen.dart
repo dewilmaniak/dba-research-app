@@ -11,9 +11,15 @@ import 'folder_dialogs.dart';
 import 'paper_screen.dart';
 import 'sign_in.dart';
 
-enum SortBy { added, year, title }
+enum SortBy { added, year, title, noPdfFirst, pdfFirst }
 
-const _sortLabels = {SortBy.added: 'Recently added', SortBy.year: 'Newest publication', SortBy.title: 'Title A–Z'};
+const _sortLabels = {
+  SortBy.added: 'Recently added',
+  SortBy.year: 'Newest publication',
+  SortBy.title: 'Title A–Z',
+  SortBy.noPdfFirst: 'Without PDF first',
+  SortBy.pdfFirst: 'With PDF first',
+};
 
 /// The Mendeley library: folders beside (wide screens) or in a menu (phones), and the papers.
 class LibraryScreen extends StatefulWidget {
@@ -159,6 +165,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
         list.sort((a, b) => (b.year ?? 0).compareTo(a.year ?? 0));
       case SortBy.title:
         list.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+      // with or without a PDF in Mendeley; within each group, recently added first
+      case SortBy.noPdfFirst || SortBy.pdfFirst:
+        final pdfFirst = _sort == SortBy.pdfFirst;
+        int rank(Paper p) => p.files.isEmpty == pdfFirst ? 1 : 0;
+        list.sort((a, b) {
+          final r = rank(a).compareTo(rank(b));
+          return r != 0 ? r : b.created.compareTo(a.created);
+        });
     }
     return list;
   }
