@@ -609,6 +609,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true, // never under the status bar
       showDragHandle: true,
       builder: (context) => DraggableScrollableSheet(
         expand: false,

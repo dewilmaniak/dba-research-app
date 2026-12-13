@@ -18,21 +18,25 @@ class DemoBanner extends StatelessWidget {
         bottom: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
-          child: Row(children: [
-            Icon(Icons.science_outlined, size: 18, color: c.onTertiaryContainer),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text('Demo: sample papers, search and AI answers. Nothing leaves this device.',
-                  style: TextStyle(color: c.onTertiaryContainer, fontSize: 13)),
-            ),
-            TextButton(
-              onPressed: () {
-                final c = navigator.currentContext;
-                if (c != null) confirmLeaveDemo(c);
-              },
-              child: const Text('Leave demo'),
-            ),
-          ]),
+          child: Row(
+            children: [
+              Icon(Icons.science_outlined, size: 18, color: c.onTertiaryContainer),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Demo: sample papers, search and AI answers. Nothing leaves this device.',
+                  style: TextStyle(color: c.onTertiaryContainer, fontSize: 13),
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  final c = navigator.currentContext;
+                  if (c != null) confirmLeaveDemo(c);
+                },
+                child: const Text('Leave demo'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -46,9 +50,15 @@ Future<void> startDemo(BuildContext context) async {
     builder: (ctx) => AlertDialog(
       icon: const Icon(Icons.science_outlined),
       title: const Text('Try the demo?'),
-      content: const Text('The app opens with a sample library, search results and AI answers, so you can try '
-          'everything without a Mendeley account or API keys. Your own settings and library are kept aside '
-          'and come back when you leave the demo.'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: const Text(
+          'The app opens with a sample library, search results and AI answers, so you can try '
+          'everything without a Mendeley account or API keys. The abstracts are short summaries written for '
+          'the demo; the sample PDF is an open-access article (CC BY 4.0). Your own settings and library are '
+          'kept aside and come back when you leave the demo.',
+        ),
+      ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Start demo')),
@@ -63,7 +73,10 @@ Future<void> confirmLeaveDemo(BuildContext context) async {
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('Leave the demo?'),
-      content: const Text('The sample data is removed, and your own settings and library come back.'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: const Text('The sample data is removed, and your own settings and library come back.'),
+      ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Stay')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Leave demo')),

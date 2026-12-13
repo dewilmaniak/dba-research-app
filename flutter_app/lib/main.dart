@@ -37,6 +37,9 @@ Future<void> main() async {
   }, SwitchingClient.new);
 }
 
+/// Store screenshots are taken in the demo, without its banner (--dart-define=SCREENSHOTS=true).
+bool get _banner => Demo.on && !const bool.fromEnvironment('SCREENSHOTS');
+
 class DbaResearchApp extends StatelessWidget {
   const DbaResearchApp({super.key, required this.app});
 
@@ -57,9 +60,9 @@ class DbaResearchApp extends StatelessWidget {
           key: BugReports.boundary,
           child: Overlay.wrap(
             child: Column(children: [
-              if (Demo.on) DemoBanner(navigator: app.navigator),
+              if (_banner) DemoBanner(navigator: app.navigator),
               // the banner takes the room under the status bar
-              Expanded(child: Demo.on ? MediaQuery.removePadding(context: context, removeTop: true, child: child!) : child!),
+              Expanded(child: _banner ? MediaQuery.removePadding(context: context, removeTop: true, child: child!) : child!),
               ListenBar(speaker: app.speaker),
             ]),
           ),
@@ -252,11 +255,19 @@ class _Sidebar extends StatelessWidget {
               ),
               if (expanded) ...[
                 const SizedBox(width: 10),
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('DBA Companion',
-                      style: t.titleSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w700, letterSpacing: -0.2)),
-                  Text('Your research companion', style: t.labelSmall?.copyWith(color: Colors.white54)),
-                ]),
+                // larger iPad text must not overflow the sidebar
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('DBA Companion',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.titleSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w700, letterSpacing: -0.2)),
+                    Text('Your research companion',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.labelSmall?.copyWith(color: Colors.white54)),
+                  ]),
+                ),
               ],
             ]),
           ),

@@ -344,6 +344,7 @@ class _AiPanelState extends State<AiPanel> {
 Future<void> showAiPanel(BuildContext context, AiPanel panel) => showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true, // never under the status bar
       showDragHandle: true,
       constraints: const BoxConstraints(maxWidth: 760),
       // a messenger of its own, so messages show above the sheet

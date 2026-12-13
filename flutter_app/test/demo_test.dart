@@ -62,7 +62,7 @@ void main() {
 
   test('demo search: matching sample articles, most cited first, with abstracts', () async {
     final r = await ScopusClient(apiKey: 'demo', client: DemoServer())
-        .search(buildQuery('dynamic capabilities'), maxResults: 100);
+        .search(buildQuery('dynamic capabilities', subjectAreas: ['BUSI', 'PSYC']), maxResults: 100);
     expect(r.articles, isNotEmpty);
     expect(r.articles.every((a) => '${a.title} ${a.abstract}'.toLowerCase().contains('capabilit')), isTrue);
     expect(r.articles.first.citedBy >= r.articles.last.citedBy, isTrue);
