@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/mendeley_errors.dart';
@@ -6,6 +7,7 @@ import '../app_state.dart';
 import '../data/library_db.dart';
 import '../data/annotations.dart';
 import '../theme.dart';
+import 'folder_dialogs.dart';
 import 'paper_screen.dart';
 import 'sign_in.dart';
 
@@ -85,6 +87,62 @@ class _LibraryScreenState extends State<LibraryScreen> {
     setState(() => _folderId = id);
     final prefs = await SharedPreferences.getInstance();
     id == null ? await prefs.remove('folder') : await prefs.setString('folder', id);
+  }
+
+  Future<void> _newFolder() async {
+    final name = await askFolderName(context);
+    if (name == null) return;
+    final id = app.createFolder(name);
+    _snack('Folder “$name” made. It goes to Mendeley with the next sync.');
+    _pickFolder(id);
+  }
+
+  /// A paper dropped on a folder. As in the Finder: dragged out of a folder it moves there, and
+  /// with ⌥ (Alt) held it is added and stays in both. From "All papers" it is always added. On
+  /// touch screens, with no key to hold, a short menu asks.
+  Future<void> _dropOnFolder(String folderId, String paperId, Offset at) async {
+    final from = _folderId;
+    final inFolders = app.library.foldersOf(paperId);
+    if (folderId == from || (from == null && inFolders.contains(folderId))) {
+      _snack('Already in this folder.');
+      return;
+    }
+    final mouse = {TargetPlatform.macOS, TargetPlatform.windows, TargetPlatform.linux}.contains(Theme.of(context).platform);
+    var move = from != null && inFolders.contains(from);
+    if (move) {
+      if (mouse) {
+        move = !HardwareKeyboard.instance.isAltPressed;
+      } else {
+        final choice = await showMenu<bool>(
+          context: context,
+          position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
+          items: const [
+            PopupMenuItem(value: true, child: ListTile(leading: Icon(Icons.drive_file_move_outlined), title: Text('Move here'))),
+            PopupMenuItem(value: false, child: ListTile(leading: Icon(Icons.add), title: Text('Add here, keep in both'))),
+          ],
+        );
+        if (choice == null || !mounted) return;
+        move = choice;
+      }
+    }
+    final added = !inFolders.contains(folderId);
+    if (added) app.setInFolder(paperId, folderId, true);
+    if (move) app.setInFolder(paperId, from!, false);
+    if (!mounted) return;
+    final paths = {for (final f in app.library.folderPaths()) f.$1: f.$2};
+    final name = paths[folderId] ?? 'the folder';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(move
+          ? 'Moved to $name.${mouse ? ' Hold ⌥ while dropping to keep it in both.' : ''}'
+          : 'Added to $name.'),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () {
+          if (added) app.setInFolder(paperId, folderId, false);
+          if (move) app.setInFolder(paperId, from!, true);
+        },
+      ),
+    ));
   }
 
   Future<void> _setSort(SortBy s) async {
@@ -192,7 +250,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                       itemCount: papers.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (_, i) => _PaperTile(app: app, paper: papers[i]),
+                      itemBuilder: (_, i) => _PaperTile(app: app, paper: papers[i], draggable: wide),
                     ),
             ),
           ),
@@ -203,7 +261,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             title: Text(wide ? 'Library' : folderName),
             toolbarHeight: 64,
             actions: [
-              if (!wide && folders.isNotEmpty)
+              if (!wide && app.signedIn)
                 IconButton(
                   tooltip: 'Folders',
                   icon: const Icon(Icons.folder_outlined),
@@ -217,6 +275,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       onPick: (id) {
                         Navigator.pop(sheet);
                         _pickFolder(id);
+                      },
+                      onNewFolder: () {
+                        Navigator.pop(sheet);
+                        _newFolder();
                       },
                     ),
                   ),
@@ -242,7 +304,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   SizedBox(
                     width: 240,
                     child: _FolderList(
-                        folders: folders, total: app.library.papers().length, selected: _folderId, onPick: _pickFolder),
+                        folders: folders,
+                        total: app.library.papers().length,
+                        selected: _folderId,
+                        onPick: _pickFolder,
+                        onNewFolder: app.signedIn ? _newFolder : null,
+                        onDrop: _dropOnFolder),
                   ),
                   Expanded(child: list),
                 ])
@@ -271,12 +338,17 @@ String _ago(DateTime t) {
 }
 
 class _FolderList extends StatelessWidget {
-  const _FolderList({required this.folders, required this.total, required this.selected, required this.onPick});
+  const _FolderList(
+      {required this.folders, required this.total, required this.selected, required this.onPick, this.onNewFolder, this.onDrop});
 
   final List<Folder> folders;
   final int total;
   final String? selected;
   final ValueChanged<String?> onPick;
+  final VoidCallback? onNewFolder;
+
+  /// A paper (its id) dropped on a folder (its id).
+  final void Function(String folderId, String paperId, Offset at)? onDrop;
 
   @override
   Widget build(BuildContext context) {
@@ -294,6 +366,19 @@ class _FolderList extends StatelessWidget {
     if (folders.isEmpty) {
       rows.add(const Padding(padding: EdgeInsets.all(16), child: Text('No folders')));
     }
+    if (onNewFolder != null) {
+      rows.add(Padding(
+        padding: const EdgeInsets.only(left: 4, top: 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: onNewFolder,
+            icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+            label: const Text('New folder'),
+          ),
+        ),
+      ));
+    }
     return ListView(padding: const EdgeInsets.fromLTRB(12, 4, 4, 16), children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 0, 8),
@@ -305,9 +390,19 @@ class _FolderList extends StatelessWidget {
     ]);
   }
 
-  Widget _row(BuildContext context, String? id, String name, int count, int depth, IconData icon) => ListTile(
+  Widget _row(BuildContext context, String? id, String name, int count, int depth, IconData icon) {
+    if (id == null || onDrop == null) return _tile(context, id, name, count, depth, icon, false);
+    return DragTarget<String>(
+      onAcceptWithDetails: (d) => onDrop!(id, d.data, d.offset),
+      builder: (context, hovering, _) => _tile(context, id, name, count, depth, icon, hovering.isNotEmpty),
+    );
+  }
+
+  Widget _tile(BuildContext context, String? id, String name, int count, int depth, IconData icon, bool dropHere) =>
+      ListTile(
         dense: true,
-        selected: id == selected,
+        selected: id == selected || dropHere,
+        selectedTileColor: dropHere ? Theme.of(context).colorScheme.primaryContainer : null,
         contentPadding: EdgeInsets.only(left: 12.0 + depth * 16, right: 12),
         visualDensity: const VisualDensity(vertical: -1),
         leading: Icon(icon, size: 20),
@@ -318,13 +413,41 @@ class _FolderList extends StatelessWidget {
 }
 
 class _PaperTile extends StatelessWidget {
-  const _PaperTile({required this.app, required this.paper});
+  const _PaperTile({required this.app, required this.paper, this.draggable = false});
 
   final AppState app;
   final Paper paper;
 
+  /// Beside the folder list: the paper can be dragged onto a folder. With a mouse at once; on
+  /// touch screens after a long press, so scrolling still works.
+  final bool draggable;
+
   @override
   Widget build(BuildContext context) {
+    final card = _card(context);
+    if (!draggable) return card;
+    final feedback = Material(
+      elevation: 6,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 320),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.description_outlined, size: 18),
+          const SizedBox(width: 8),
+          Flexible(child: Text(paper.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        ]),
+      ),
+    );
+    final mouse = {TargetPlatform.macOS, TargetPlatform.windows, TargetPlatform.linux}.contains(Theme.of(context).platform);
+    return mouse
+        ? Draggable<String>(
+            data: paper.id, feedback: feedback, childWhenDragging: Opacity(opacity: 0.5, child: card), child: card)
+        : LongPressDraggable<String>(
+            data: paper.id, feedback: feedback, childWhenDragging: Opacity(opacity: 0.5, child: card), child: card);
+  }
+
+  Widget _card(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final s = Theme.of(context).colorScheme;
     final rating = app.rate(paper);

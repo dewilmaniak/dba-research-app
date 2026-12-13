@@ -330,6 +330,19 @@ class AppState extends ChangeNotifier {
     _changed();
   }
 
+  /// A new Mendeley folder (see [LibraryDb.createFolder]); its id.
+  String createFolder(String name, {String? parentId}) {
+    final id = library.createFolder(name, parentId: parentId);
+    _changed();
+    return id;
+  }
+
+  /// Puts a paper in a folder or takes it out (see [LibraryDb.setInFolder]).
+  void setInFolder(String documentId, String folderId, bool inFolder) {
+    library.setInFolder(documentId, folderId, inFolder);
+    _changed();
+  }
+
   /// Moves the paper to Mendeley's trash (see [LibraryDb.trashDocument]).
   void trashPaper(String id) {
     if (speaker.paperId == id) speaker.stop();

@@ -55,6 +55,11 @@ class FakeMendeley extends http.BaseClient {
   /// Papers moved to the trash.
   final trashed = <String>{};
 
+  /// Folders made, and papers put in or taken out of folders: (folder, paper).
+  final madeFolders = <Map<String, dynamic>>[];
+  final addedToFolder = <(String, String)>[];
+  final removedFromFolder = <(String, String)>[];
+
   /// The PDFs this Mendeley has, as the files list gives them.
   final files = <Map<String, dynamic>>[
     {'id': 'file1', 'document_id': 'd1', 'file_name': 'teece.pdf', 'filehash': 'abc123',
@@ -123,6 +128,20 @@ class FakeMendeley extends http.BaseClient {
       final before = files.length;
       files.removeWhere((f) => f['id'] == u.pathSegments.last);
       return http.StreamedResponse(const Stream.empty(), files.length < before ? 204 : 404);
+    }
+    if (u.path == '/folders' && request.method == 'POST') {
+      final made = {...body(), 'id': 'f${_next++}'};
+      madeFolders.add(made);
+      return written(json(made, status: 201));
+    }
+    if (u.pathSegments.length == 3 && u.pathSegments[0] == 'folders' && u.pathSegments[2] == 'documents' &&
+        request.method == 'POST') {
+      addedToFolder.add((u.pathSegments[1], body()['id'] as String));
+      return written(http.StreamedResponse(const Stream.empty(), 201));
+    }
+    if (u.pathSegments.length == 4 && u.pathSegments[0] == 'folders' && request.method == 'DELETE') {
+      removedFromFolder.add((u.pathSegments[1], u.pathSegments[3]));
+      return written(http.StreamedResponse(const Stream.empty(), 204));
     }
     if (u.host == 's3.example.com') return http.StreamedResponse(Stream.value(storedPdf), 200);
     switch (u.path) {

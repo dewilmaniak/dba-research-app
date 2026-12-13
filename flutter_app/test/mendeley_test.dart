@@ -92,6 +92,57 @@ void main() {
     await expectLater(client.downloadFile('file1'), throwsA(isA<MendeleyException>()));
   });
 
+  test('folders: made and filled here at once, sent with the next sync, undo drops the change', () async {
+    await lib.sync(client);
+    final id = lib.createFolder(' Reading list ');
+    expect(lib.folderPaths().map((f) => f.$2), containsAll(['Reading list', 'Thesis', 'Thesis › Chapter 2']));
+    lib.setInFolder('d3', id, true);
+    lib.setInFolder('d2', 'f-sub', false);
+    lib.setInFolder('d1', 'f-top', false);
+    lib.setInFolder('d1', 'f-top', true); // undone before sending: nothing goes
+    expect(lib.foldersOf('d3'), {id});
+    expect(lib.foldersOf('d2'), isEmpty);
+    expect(lib.pendingCount, 3);
+
+    await lib.push(client);
+    expect(lib.pendingCount, 0);
+    final made = server.madeFolders.single;
+    expect(made['name'], 'Reading list');
+    expect(server.addedToFolder, [(made['id'], 'd3')]); // the new folder by its Mendeley id
+    expect(server.removedFromFolder, [('f-sub', 'd2')]);
+    expect(lib.foldersOf('d3'), {made['id']});
+  });
+
+  test('a paper moved between folders: added to one, taken out of the other; undo sends nothing', () async {
+    await lib.sync(client);
+    // the move the library screen makes: into the new folder, out of the one it came from
+    lib.setInFolder('d2', 'f-top', true);
+    lib.setInFolder('d2', 'f-sub', false);
+    expect(lib.foldersOf('d2'), {'f-top'});
+    // undone at once: nothing left to send
+    lib.setInFolder('d2', 'f-top', false);
+    lib.setInFolder('d2', 'f-sub', true);
+    expect(lib.foldersOf('d2'), {'f-sub'});
+    expect(lib.pendingCount, 0);
+
+    lib.setInFolder('d2', 'f-top', true);
+    lib.setInFolder('d2', 'f-sub', false);
+    await lib.push(client);
+    expect(server.addedToFolder, [('f-top', 'd2')]);
+    expect(server.removedFromFolder, [('f-sub', 'd2')]);
+    expect(lib.pendingCount, 0);
+  });
+
+  test('a new folder whose answer was lost is not made twice', () async {
+    await lib.sync(client);
+    lib.createFolder('Thesis'); // the fake already has a top-level "Thesis"
+    server.loseNextAnswer = true;
+    await expectLater(lib.push(client), throwsA(isA<Offline>()));
+    await lib.push(client);
+    expect(server.madeFolders.length, 1); // the lost try; the retry found an existing one
+    expect(lib.pendingCount, 0);
+  });
+
   test('Link header parsing', () {
     expect(nextLink('<https://a/x?page=2>; rel="next", <https://a/x?page=9>; rel="last"'), 'https://a/x?page=2');
     expect(nextLink('<https://a/x?page=9>; rel="last"'), isNull);

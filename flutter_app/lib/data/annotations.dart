@@ -128,4 +128,13 @@ class OutboxEntry {
   final int tries;
 }
 
-enum OutboxKind { createAnnotation, updateAnnotation, deleteAnnotation, updateDocument, trashDocument }
+enum OutboxKind {
+  createAnnotation,
+  updateAnnotation,
+  deleteAnnotation,
+  updateDocument,
+  trashDocument,
+  createFolder,
+  addToFolder,
+  removeFromFolder,
+}

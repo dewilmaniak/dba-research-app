@@ -12,6 +12,7 @@ import '../services/highlight_text.dart';
 import '../services/pdf_inbox.dart';
 import '../services/speaker.dart';
 import '../theme.dart';
+import 'folder_dialogs.dart';
 import 'library_pdf_screen.dart';
 import 'reader_screen.dart';
 
@@ -267,6 +268,30 @@ class _PaperScreenState extends State<PaperScreen> {
     }
   }
 
+  /// The Mendeley folders the paper is in, and a button to change them.
+  Widget _folders(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final mine = app.library.foldersOf(_paper.id);
+    final paths = [for (final (id, path) in app.library.folderPaths()) if (mine.contains(id)) path];
+    return Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      for (final path in paths)
+        Chip(
+          avatar: Icon(Icons.folder_outlined, size: 15, color: s.onSurfaceVariant),
+          label: Text(path),
+          visualDensity: VisualDensity.compact,
+        ),
+      TextButton.icon(
+        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+        icon: Icon(paths.isEmpty ? Icons.create_new_folder_outlined : Icons.edit_outlined, size: 16),
+        label: Text(paths.isEmpty ? 'Add to folder' : 'Folders'),
+        onPressed: () async {
+          await editPaperFolders(context, app, _paper.id, _paper.title);
+          if (mounted) setState(() {});
+        },
+      ),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = _paper;
@@ -388,6 +413,8 @@ class _PaperScreenState extends State<PaperScreen> {
                       ),
                   ]),
                 ],
+                const SizedBox(height: 12),
+                _folders(context),
                 const SizedBox(height: 20),
                 Wrap(spacing: 10, runSpacing: 10, children: actions),
                 const SizedBox(height: 24),

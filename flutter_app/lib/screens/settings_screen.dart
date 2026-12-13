@@ -31,6 +31,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  Future<String?>? _mendeleyAccount; // asked once per visit of Settings
   static const _fields = {
     Secrets.mendeleyClientId: ('Mendeley app ID', false),
     Secrets.mendeleyClientSecret: ('Mendeley app secret', true),
@@ -280,7 +281,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: [
                         Icon(Icons.check_circle_rounded, color: Theme.of(context).colorScheme.primary),
                         const SizedBox(width: 8),
-                        const Expanded(child: Text('Signed in to Mendeley')),
+                        Expanded(
+                          child: FutureBuilder<String?>(
+                            future: _mendeleyAccount ??= app.client.me().catchError((_) => null),
+                            builder: (context, snap) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              const Text('Signed in to Mendeley'),
+                              if (snap.data != null)
+                                Text('as ${snap.data}',
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                            ]),
+                          ),
+                        ),
                         OutlinedButton(
                           onPressed: () async {
                             final waiting = app.pendingChanges;

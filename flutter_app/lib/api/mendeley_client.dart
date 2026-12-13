@@ -67,6 +67,16 @@ class MendeleyClient {
     return out;
   }
 
+  /// The signed-in account's name and e-mail ("Dennis Wilsmann · d@…"), to see which library this is.
+  Future<String?> me() async {
+    final r = await _get(Uri.parse('$mendeleyApi/profiles/me'), 'application/vnd.mendeley-profiles.1+json');
+    final j = (jsonDecode(r.body) as Map).cast<String, dynamic>();
+    final name = (j['display_name'] as String?) ?? [j['first_name'], j['last_name']].whereType<String>().join(' ');
+    final email = j['email'] as String?;
+    final parts = [if (name.trim().isNotEmpty) name.trim(), ?email];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
+
   Future<List<Map<String, dynamic>>> documents() => all('/documents', docType, {'view': 'all'});
   Future<List<Map<String, dynamic>>> folders() => all('/folders', folderType);
   Future<List<String>> folderDocumentIds(String folderId) async =>
@@ -170,6 +180,17 @@ class MendeleyClient {
 
   Future<void> addToFolder(String folderId, String documentId) =>
       _send('POST', '/folders/$folderId/documents', headers: {'Content-Type': docType}, body: {'id': documentId});
+
+  /// Takes a paper out of a folder (the paper itself stays in the library).
+  Future<void> removeFromFolder(String folderId, String documentId) =>
+      _send('DELETE', '/folders/$folderId/documents/$documentId');
+
+  /// A new folder, inside [parentId] if given; its Mendeley JSON.
+  Future<Map<String, dynamic>> createFolder(String name, {String? parentId}) async {
+    final r = await _send('POST', '/folders',
+        headers: {'Content-Type': folderType, 'Accept': folderType}, body: {'name': name, 'parent_id': ?parentId});
+    return (jsonDecode(r.body) as Map).cast<String, dynamic>();
+  }
 
   /// The PDF bytes of a Mendeley file, checked against its expected [size].
   Future<Uint8List> downloadFile(String fileId, {int? size}) async {

@@ -446,6 +446,68 @@ class LibraryDb {
     }
   }
 
+  // --- folders ---
+
+  /// Every folder, flat, with its path ("Thesis › Chapter 2"), sorted by path.
+  List<(String id, String path)> folderPaths() {
+    final rows = db.select('SELECT id, name, parent_id FROM m_folders');
+    final byId = {for (final r in rows) r['id'] as String: r};
+    String path(String id, [int depth = 0]) {
+      final r = byId[id]!;
+      final parent = r['parent_id'] as String?;
+      final name = r['name'] as String;
+      return parent != null && byId.containsKey(parent) && depth < 10 ? '${path(parent, depth + 1)} › $name' : name;
+    }
+
+    return [for (final id in byId.keys) (id, path(id))]..sort((a, b) => a.$2.toLowerCase().compareTo(b.$2.toLowerCase()));
+  }
+
+  /// The folders [documentId] is in.
+  Set<String> foldersOf(String documentId) => {
+        for (final r in db.select('SELECT folder_id FROM m_folder_docs WHERE document_id = ?', [documentId]))
+          r['folder_id'] as String,
+      };
+
+  /// A new folder: here at once, made in Mendeley by the next sync. Returns its (local) id.
+  String createFolder(String name, {String? parentId}) {
+    final id = '$localIdPrefix${DateTime.now().microsecondsSinceEpoch}-${_localIds++}';
+    db.execute('BEGIN');
+    try {
+      db.execute('INSERT INTO m_folders VALUES (?, ?, ?)', [id, name.trim(), parentId]);
+      _enqueue(OutboxKind.createFolder, id, {'name': name.trim(), 'parent_id': ?parentId});
+      db.execute('COMMIT');
+    } catch (_) {
+      db.execute('ROLLBACK');
+      rethrow;
+    }
+    return id;
+  }
+
+  /// Puts a paper in a folder or takes it out; sent by the next sync. A change that undoes one
+  /// still waiting just drops that one.
+  void setInFolder(String documentId, String folderId, bool inFolder) {
+    if (foldersOf(documentId).contains(folderId) == inFolder) return;
+    final opposite = inFolder ? OutboxKind.removeFromFolder : OutboxKind.addToFolder;
+    db.execute('BEGIN');
+    try {
+      if (inFolder) {
+        db.execute('INSERT OR IGNORE INTO m_folder_docs VALUES (?, ?)', [folderId, documentId]);
+      } else {
+        db.execute('DELETE FROM m_folder_docs WHERE folder_id = ? AND document_id = ?', [folderId, documentId]);
+      }
+      final undo = _pendingFor(documentId).where((e) => e.kind == opposite && e.body['folder'] == folderId && e.tries == 0);
+      if (undo.isNotEmpty) {
+        _done(undo.first.seq);
+      } else {
+        _enqueue(inFolder ? OutboxKind.addToFolder : OutboxKind.removeFromFolder, documentId, {'folder': folderId});
+      }
+      db.execute('COMMIT');
+    } catch (_) {
+      db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
   // --- the outbox ---
 
   int get pendingCount => db.select('SELECT COUNT(*) AS n FROM outbox').first['n'] as int;
@@ -561,6 +623,48 @@ class LibraryDb {
           await client.trashDocument(e.target);
         } on MendeleyException catch (x) {
           if (x.status != 404) rethrow; // already gone
+        }
+        _done(e.seq);
+      case OutboxKind.createFolder:
+        final name = e.body['name'] as String;
+        final parent = e.body['parent_id'] as String?;
+        Map<String, dynamic>? made;
+        if (e.tries > 0) {
+          // the answer to an earlier try may have been lost: look for the folder first
+          made = (await client.folders()).where((f) => f['name'] == name && f['parent_id'] == parent).firstOrNull;
+        }
+        made ??= await client.createFolder(name, parentId: parent);
+        final id = made['id'] as String;
+        db.execute('BEGIN');
+        try {
+          // the folder may be known here already (found in Mendeley): then the two become one
+          if (db.select('SELECT 1 FROM m_folders WHERE id = ?', [id]).isEmpty) {
+            db.execute('UPDATE m_folders SET id = ? WHERE id = ?', [id, e.target]);
+          } else {
+            db.execute('DELETE FROM m_folders WHERE id = ?', [e.target]);
+          }
+          db.execute('UPDATE m_folders SET parent_id = ? WHERE parent_id = ?', [id, e.target]);
+          db.execute('UPDATE OR IGNORE m_folder_docs SET folder_id = ? WHERE folder_id = ?', [id, e.target]);
+          db.execute('DELETE FROM m_folder_docs WHERE folder_id = ?', [e.target]);
+          // later changes that name the new folder by its local id
+          for (final later in pending()) {
+            if (later.body['folder'] == e.target) _setBody(later.seq, {...later.body, 'folder': id});
+            if (later.body['parent_id'] == e.target) _setBody(later.seq, {...later.body, 'parent_id': id});
+          }
+          _done(e.seq);
+          db.execute('COMMIT');
+        } catch (_) {
+          db.execute('ROLLBACK');
+          rethrow;
+        }
+      case OutboxKind.addToFolder:
+        await client.addToFolder(e.body['folder'] as String, e.target); // 4xx (e.g. already in it): dropped
+        _done(e.seq);
+      case OutboxKind.removeFromFolder:
+        try {
+          await client.removeFromFolder(e.body['folder'] as String, e.target);
+        } on MendeleyException catch (x) {
+          if (x.status != 404) rethrow; // not in it any more
         }
         _done(e.seq);
     }
