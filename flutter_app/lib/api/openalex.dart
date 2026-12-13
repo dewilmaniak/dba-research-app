@@ -3,12 +3,13 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import 'scopus.dart' show Article, formatIssn;
+import 'scopus.dart' show Article, cleanAbstract, formatIssn;
 
 const _base = 'https://api.openalex.org';
 
 /// The fields of a work the app uses; asking only for these keeps each answer small.
-const _fields = 'id,doi,title,publication_year,authorships,primary_location,cited_by_count,open_access';
+const _fields =
+    'id,doi,title,publication_year,authorships,primary_location,cited_by_count,open_access,abstract_inverted_index';
 
 class OpenAlexException implements Exception {
   const OpenAlexException(this.message);
@@ -81,6 +82,23 @@ class OpenAlex {
         citedBy: (w['cited_by_count'] as num?)?.toInt() ?? 0,
       );
 
+  /// The abstracts OpenAlex has for these DOIs, by lower-case DOI (50 DOIs per request). Publishers
+  /// such as Elsevier do not give OpenAlex their abstracts, so some stay missing.
+  Future<Map<String, String>> abstracts(Iterable<String> dois) async {
+    final todo = {for (final d in dois) cleanDoi(d)}.where((d) => d.isNotEmpty && !d.contains(RegExp(r'[|,]'))).toList();
+    final out = <String, String>{};
+    for (var i = 0; i < todo.length; i += 50) {
+      final batch = todo.skip(i).take(50).join('|');
+      final page = await _get('/works', {'filter': 'doi:$batch', 'per_page': '50', 'select': 'doi,abstract_inverted_index'});
+      for (final w in (page?['results'] as List?) ?? const []) {
+        final m = (w as Map).cast<String, dynamic>();
+        final text = abstractFromIndex(m['abstract_inverted_index']);
+        if (m['doi'] is String && text != null) out[cleanDoi(m['doi'] as String)] = text;
+      }
+    }
+    return out;
+  }
+
   /// The works in [work]'s reference list that OpenAlex knows (50 per request).
   Future<List<Article>> references(OpenAlexWork work) async {
     final out = <Article>[];
@@ -129,7 +147,23 @@ Article articleFromOpenAlex(Map<String, dynamic> w) {
     eissn: formatIssn(issns.length > 1 ? issns[1] : null),
     citedBy: (w['cited_by_count'] as num?)?.toInt() ?? 0,
     openAccess: ((w['open_access'] as Map?)?['is_oa']) == true,
+    abstract: abstractFromIndex(w['abstract_inverted_index']),
   );
+}
+
+/// OpenAlex keeps an abstract as an inverted index (each word with its positions); this puts the
+/// words back in order.
+String? abstractFromIndex(Object? index) {
+  if (index is! Map || index.isEmpty) return null;
+  final words = <int, String>{};
+  index.forEach((word, positions) {
+    for (final p in (positions as List?) ?? const []) {
+      if (p is num) words[p.toInt()] = '$word';
+    }
+  });
+  final text = ([...words.keys]..sort()).map((p) => words[p]).join(' ');
+  final cleaned = cleanAbstract(text);
+  return cleaned == null || cleaned.length < 80 ? null : cleaned; // a few words are no abstract
 }
 
 /// "https://openalex.org/W123" → "W123".

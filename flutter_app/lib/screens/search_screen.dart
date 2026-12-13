@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/mendeley_errors.dart';
 import '../api/open_access.dart';
+import '../api/openalex.dart';
 import '../api/scopus.dart';
 import '../app_state.dart';
 import 'article_tile.dart';
@@ -44,6 +45,9 @@ class _SearchScreenState extends State<SearchScreen> {
   var _showFilters = false;
 
   SearchResult? _result;
+
+  /// How many abstracts OpenAlex filled in for the last search; null while they load.
+  int? _openAlexAbstracts;
   var _searching = false;
   final _adding = <String>{};
   final _added = <String>{};
@@ -89,7 +93,10 @@ class _SearchScreenState extends State<SearchScreen> {
           ..ajg = r.ajg
           ..vhb = r.vhb;
       }
-      setState(() => _result = result);
+      setState(() {
+        _result = result;
+        _openAlexAbstracts = null;
+      });
       app.research.logSearch(
         keywords: _q.text.trim(),
         raw: _raw,
@@ -108,10 +115,27 @@ class _SearchScreenState extends State<SearchScreen> {
       );
       app.savedChanged();
       _loadCiteScores(scopus, result);
+      if (!result.withAbstracts) _loadAbstracts(result);
     } on ScopusException catch (e) {
       _snack(e.message);
     } finally {
       if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  /// Off campus Scopus gives no abstracts: OpenAlex fills in the ones it has, after the results.
+  Future<void> _loadAbstracts(SearchResult result) async {
+    final byDoi = {for (final a in result.articles) if (a.doi != null && a.abstract == null) a.doi!: a};
+    if (byDoi.isEmpty) return;
+    try {
+      final found = await (await app.openAlex()).abstracts(byDoi.keys);
+      if (!mounted || _result != result) return;
+      setState(() {
+        found.forEach((doi, text) => byDoi[doi]?.abstract = text);
+        _openAlexAbstracts = found.length;
+      });
+    } on OpenAlexException {
+      // abstracts are a bonus: the results stand without them
     }
   }
 
@@ -236,7 +260,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           '${_result!.total} results in Scopus, ${_result!.articles.length} fetched, ${shown.length} shown'
                           '${_quality > 0 ? ' with journal quality ${levelLabel[_quality]}' : ''}.'
                           '${_quality > 0 && !app.rankings.loaded ? ' No ranking lists loaded yet: import them in Settings.' : ''}'
-                          '${_result!.withAbstracts ? ' Abstracts from Scopus (campus access).' : ' Abstracts appear when you are on the university network or its VPN.'}',
+                          '${_abstractsNote()}',
                           style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                         ),
                       ),
@@ -265,6 +289,13 @@ class _SearchScreenState extends State<SearchScreen> {
         );
       },
     );
+  }
+
+  String _abstractsNote() {
+    if (_result!.withAbstracts) return ' Abstracts from Scopus (campus access).';
+    final n = _openAlexAbstracts;
+    if (n == null) return ' Looking for abstracts in OpenAlex…';
+    return ' $n abstracts from OpenAlex; Scopus gives all of them with campus access.';
   }
 
   Widget _form(BuildContext context) {

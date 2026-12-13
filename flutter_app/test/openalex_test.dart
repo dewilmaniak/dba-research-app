@@ -25,6 +25,43 @@ Map<String, dynamic> work(int n, {int cited = 0, String? doi, String journal = '
 
 void main() {
   group('OpenAlex', () {
+    test('abstracts by DOI, put back in order from the inverted index', () async {
+      final asked = <String>[];
+      final client = MockClient((req) async {
+        asked.add(req.url.queryParameters['filter']!);
+        expect(req.url.queryParameters['select'], 'doi,abstract_inverted_index');
+        return http.Response.bytes(
+            utf8.encode(jsonEncode({
+              'results': [
+                {
+                  'doi': 'https://doi.org/10.1002/SMJ.640',
+                  'abstract_inverted_index': {
+                    'This': [0], 'paper': [1], 'draws': [2], 'on': [3], 'the': [4, 7], 'sciences': [6],
+                    'social': [5], 'to': [8], 'specify': [9], 'microfoundations': [10], 'of': [11],
+                    'capabilities.': [12], 'It': [13], 'matters': [14], 'for': [15], 'strategy': [16],
+                    'and': [17], 'performance.': [18], '©': [19], '2007': [20], 'Wiley.': [21],
+                  },
+                },
+                {'doi': 'https://doi.org/10.1/none', 'abstract_inverted_index': null},
+              ],
+            })),
+            200);
+      });
+      final found = await OpenAlex(client: client)
+          .abstracts(['10.1002/smj.640', 'https://doi.org/10.1/none', '10.1/x,y', for (var i = 0; i < 60; i++) '10.9/$i']);
+      expect(asked, hasLength(2)); // 62 usable DOIs: two requests of up to 50
+      expect(asked.first, startsWith('doi:10.1002/smj.640|10.1/none|'));
+      expect(asked.join(), isNot(contains('10.1/x,y')));
+      expect(found.keys, ['10.1002/smj.640']);
+      expect(found['10.1002/smj.640'],
+          'This paper draws on the social sciences the to specify microfoundations of capabilities. It matters for strategy and performance.');
+    });
+
+    test('a few words are no abstract', () {
+      expect(abstractFromIndex({'Editorial': [0]}), isNull);
+      expect(abstractFromIndex(null), isNull);
+    });
+
     test('finds a paper by DOI, then its references in pages of 50 and its citing papers', () async {
       final paths = <String>[];
       final client = MockClient((req) async {

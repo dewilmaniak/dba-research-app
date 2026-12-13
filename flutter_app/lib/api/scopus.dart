@@ -40,8 +40,9 @@ class Article {
   final int citedBy;
   final bool openAccess;
 
-  /// The abstract; Scopus gives it only with campus access (the university network or its VPN).
-  final String? abstract;
+  /// The abstract: from Scopus with campus access (the university network or its VPN), else
+  /// filled in from OpenAlex after the search when it has one.
+  String? abstract;
 
   String? ajg;
   String? vhb;
