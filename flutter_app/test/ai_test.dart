@@ -153,4 +153,18 @@ void main() {
     expect(results.csv(['Method']),
         'Title,Screening,Reason,Method\r\nPaper A,include,"fits, ""well""",Survey\r\n');
   });
+
+  test('the AI reason of a highlight is found again by its quote', () {
+    final results = {
+      'highlights': {
+        'passages': [
+          {'quote': 'Four distinct value dimensions emerged that were termed emotional, social, quality and price.', 'kind': 'finding', 'why': 'Core result.'},
+        ],
+      },
+    };
+    final p = aiPassageFor(results, 'Four distinct, value dimensions emerged that were termed emotional, social,');
+    expect(p?.why, 'Core result.');
+    expect(aiPassageFor(results, 'Something else entirely that the AI never quoted.'), isNull);
+    expect(aiPassageFor(const {}, 'Four distinct value dimensions emerged'), isNull);
+  });
 }

@@ -360,7 +360,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             'document_id': widget.paper.id,
             'filehash': widget.file!.filehash,
             'color': passage.kind.colour.toJson(),
-            'text': 'AI · ${passage.kind.label}: ${passage.why}',
+            // no text: Mendeley makes a highlight with text a note; the reason stays in the AI results
             'positions': [for (final b in boxes) b.toJson()],
           });
         }
@@ -445,6 +445,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
     final quote = await _quote(a);
     if (!mounted) return;
+    final ai = aiPassageFor(_app!.aiResults.of(widget.paper.id), quote);
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -454,10 +455,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (quote.isNotEmpty)
               Text('“$quote”', maxLines: 4, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium),
-            if (a.text.isNotEmpty)
+            if (a.text.isNotEmpty || ai != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
-                child: Text(a.text, style: Theme.of(context).textTheme.bodySmall),
+                child: Text(a.text.isNotEmpty ? a.text : 'AI · ${ai!.kind.label}: ${ai.why}',
+                    style: Theme.of(context).textTheme.bodySmall),
               ),
             const SizedBox(height: 12),
             Row(children: [
@@ -539,6 +541,40 @@ class _ReaderScreenState extends State<ReaderScreen> {
     return true;
   }
 
+  /// Notes the AI highlighting made before it kept its reasons out of Mendeley (Mendeley had made
+  /// those highlights notes): their text starts with "AI · ".
+  List<Annotation> get _aiNotes =>
+      [for (final a in _notes) if (a.type == AnnotationType.pageNote && a.text.startsWith('AI · ')) a];
+
+  /// Deletes the AI's notes after asking; the person's own notes and all highlights stay.
+  Future<bool> _removeAiNotes() async {
+    final all = _aiNotes;
+    if (all.isEmpty) return false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove the AI notes?'),
+        content: Text('The ${all.length} note${all.length == 1 ? '' : 's'} starting with “AI ·” '
+            '${all.length == 1 ? 'is' : 'are'} deleted, here and in Mendeley. Your own notes and all highlights stay. '
+            'This cannot be undone. To get the passages back as highlights, use “Highlight in the PDF” in the AI panel.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return false;
+    for (final a in all) {
+      _app!.deleteAnnotation(a.id);
+    }
+    _snack('${all.length} AI note${all.length == 1 ? '' : 's'} removed.');
+    return true;
+  }
+
   /// The words under a highlight (Mendeley keeps no text with it).
   Future<String> _quote(Annotation a) async => highlightQuote(await _textDoc, a);
 
@@ -560,25 +596,37 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     'Long-press or right-click an empty spot of a page to add a note.'),
               )
             : ListView(controller: scroll, children: [
-                if (items.any((a) => a.type == AnnotationType.highlight))
-                  Padding(
+                Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 12, 4),
-                    child: Row(children: [
-                      Expanded(
-                          child: Text(() {
-                            final h = items.where((a) => a.type == AnnotationType.highlight).length;
-                            final m = items.length - h;
-                            return '$h highlight${h == 1 ? '' : 's'}${m > 0 ? ' · $m note${m == 1 ? '' : 's'}' : ''}';
-                          }(),
-                              style: Theme.of(context).textTheme.titleSmall)),
-                      TextButton.icon(
-                        style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
-                        icon: const Icon(Icons.layers_clear_outlined, size: 18),
-                        label: const Text('Remove all highlights'),
-                        onPressed: () async {
-                          if (await _removeAllHighlights() && context.mounted) Navigator.pop(context);
-                        },
-                      ),
+                    // wraps on narrow phones when both buttons show
+                    child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                      Text(() {
+                        final h = items.where((a) => a.type == AnnotationType.highlight).length;
+                        final m = items.length - h;
+                        return '$h highlight${h == 1 ? '' : 's'}${m > 0 ? ' · $m note${m == 1 ? '' : 's'}' : ''}';
+                      }(),
+                          style: Theme.of(context).textTheme.titleSmall),
+                      if (_aiNotes.isNotEmpty)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+                          icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                          label: Text('Remove AI notes (${_aiNotes.length})'),
+                          onPressed: () async {
+                            if (await _removeAiNotes() && context.mounted) Navigator.pop(context);
+                          },
+                        ),
+                      if (items.any((a) => a.type == AnnotationType.highlight))
+                        TextButton.icon(
+                          style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+                          icon: const Icon(Icons.layers_clear_outlined, size: 18),
+                          label: const Text('Remove all highlights'),
+                          onPressed: () async {
+                            if (await _removeAllHighlights() && context.mounted) Navigator.pop(context);
+                          },
+                        ),
                     ]),
                   ),
                 for (final a in items)

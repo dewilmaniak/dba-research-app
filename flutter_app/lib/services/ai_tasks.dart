@@ -69,6 +69,22 @@ class AiPassage {
   final String why;
 }
 
+/// The AI's passage behind a highlight (by its quoted text), from the paper's saved AI results.
+/// Mendeley turns a highlight that carries text into a note, so the AI's reason is not stored on
+/// the highlight but found here again.
+AiPassage? aiPassageFor(Map<String, dynamic> results, String quote) {
+  final h = results['highlights'];
+  if (h is! Map || quote.trim().isEmpty) return null;
+  String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+  final q = norm(quote);
+  if (q.length < 20) return null;
+  for (final p in parsePassages(h.cast<String, dynamic>())) {
+    final n = norm(p.quote);
+    if (n.contains(q.substring(0, q.length.clamp(0, 60))) || q.contains(n.substring(0, n.length.clamp(0, 60)))) return p;
+  }
+  return null;
+}
+
 AiRequest highlightRequest(ResearchProfile p, String paper) => AiRequest(
       system: p.system,
       paper: paper,
