@@ -49,11 +49,19 @@ class OpenAccess {
 /// Where "Library" points: Warwick Library Search by default; {doi} and {doi_url} are filled in.
 const defaultLibraryLink = 'https://warwick.summon.serialssolutions.com/#!/search?q={doi}';
 
-String? libraryLink(String template, String? doi) => doi == null
-    ? null
-    : (template.isEmpty ? defaultLibraryLink : template)
+/// The library link for one article. Without a DOI, a search link (one with {doi}) searches for the
+/// exact [title] instead; a link that needs the DOI itself ({doi_url} only) gives null.
+String? libraryLink(String template, String? doi, {String? title}) {
+  final t = template.isEmpty ? defaultLibraryLink : template;
+  if (doi != null) {
+    return t
         .replaceAll('{doi}', Uri.encodeComponent(doi))
         .replaceAll('{doi_url}', Uri.encodeComponent('https://doi.org/$doi'));
+  }
+  final name = title?.replaceAll('"', ' ').replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
+  if (name.isEmpty || !t.contains('{doi}') || t.contains('{doi_url}')) return null;
+  return t.replaceAll('{doi}', Uri.encodeComponent('"$name"'));
+}
 
 /// Author_Year_Title.pdf, e.g. Teece_2007_Explicating_dynamic_capabilities.pdf
 String pdfFileName({required String? firstAuthor, required int? year, required String title}) {

@@ -299,7 +299,7 @@ class _PaperScreenState extends State<PaperScreen> {
     final marks = app.annotations(p.id).where((a) => a.type != AnnotationType.note).length;
     final t = Theme.of(context).textTheme;
     final rating = app.rate(p);
-    final link = libraryLink(app.libraryLinkTemplate, p.doi);
+    final link = libraryLink(app.libraryLinkTemplate, p.doi, title: p.title);
     final s = Theme.of(context).colorScheme;
     final busyIcon = const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2));
     final hasHighlights = app.annotations(p.id).any((a) => a.type == AnnotationType.highlight);

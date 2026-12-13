@@ -275,7 +275,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       final inLibrary = _added.contains(a.eid) || ids.eids.contains(a.eid) || (a.doi != null && ids.dois.contains(a.doi));
                       return ArticleTile(
                         article: a,
-                        libraryUrl: libraryLink(app.libraryLinkTemplate, a.doi),
+                        libraryUrl: libraryLink(app.libraryLinkTemplate, a.doi, title: a.title),
                         inLibrary: inLibrary,
                         adding: _adding.contains(a.eid),
                         onAdd: () => _add(a),

@@ -10,6 +10,14 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('library link: by DOI, else by the exact title in a library search', () {
+    expect(libraryLink('', '10.1/x'), 'https://warwick.summon.serialssolutions.com/#!/search?q=10.1%2Fx');
+    expect(libraryLink('', null, title: ' Cognitive  "Warfare" '),
+        'https://warwick.summon.serialssolutions.com/#!/search?q=%22Cognitive%20Warfare%22');
+    expect(libraryLink('', null), isNull);
+    expect(libraryLink('https://resolver/?id={doi_url}', null, title: 'X'), isNull);
+  });
+
   group('Scopus', () {
     setUp(() => ScopusClient.completeRefusedUntil = null);
 

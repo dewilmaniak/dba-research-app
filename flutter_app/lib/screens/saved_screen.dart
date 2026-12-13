@@ -71,7 +71,7 @@ class _SavedScreenState extends State<SavedScreen> {
           _snack('Free open-access PDF saved.');
           return;
         }
-        final link = libraryLink(app.libraryLinkTemplate, a.doi);
+        final link = libraryLink(app.libraryLinkTemplate, a.doi, title: a.title);
         if (link != null && canGetPdfInApp) {
           await _fromLibrary(a, link);
           return;
@@ -244,7 +244,7 @@ class _SavedScreenState extends State<SavedScreen> {
     final t = Theme.of(context).textTheme;
     final busy = _busy.contains(a.eid);
     final hasPdf = a.hasPdf;
-    final link = libraryLink(app.libraryLinkTemplate, a.doi);
+    final link = libraryLink(app.libraryLinkTemplate, a.doi, title: a.title);
     Widget btn(String label, IconData icon, VoidCallback? onPressed) => OutlinedButton.icon(
           onPressed: busy ? null : onPressed,
           icon: Icon(icon, size: 18),
