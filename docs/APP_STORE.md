@@ -4,8 +4,9 @@ Draft for App Store Connect. Everything the store shows is in English.
 
 ## Name and subtitle
 
-- **Name** (30 max): `DBA Companion`
-  (App Store Connect still says "DBA Research"; the app on the home screen is called DBA Companion.)
+- **Name** (30 max): `DBA Research Companion`
+  ("DBA Companion" and "Research Companion" are taken in the App Store; the app on the home screen
+  is still called DBA Companion.)
 - **Subtitle** (30 max): `Find, read and review papers`
 
 ## Promotional text (170 max)
@@ -77,7 +78,7 @@ Scopus, Anthropic, OpenAI, the Chartered Association of Business Schools or VHB.
 - **Marketing URL**: (leave empty)
 - **Privacy Policy URL**: https://github.com/dewilmaniak/dba-research-app/blob/main/PRIVACY.md
   (only once PRIVACY.md is on `main`)
-- **Version**: 1.3.0, build 5
+- **Version**: 1.3.0, build 7
 - **What's New** (first release): leave empty
 
 ## App Review Information
@@ -115,7 +116,8 @@ rating; this is Dennis's call.
 
 ## Screenshots
 
-- iPhone 6.9″ (1320 × 2868): `docs/screenshots/iphone/`
+- iPhone 6.9″ (1320 × 2868): `docs/screenshots/iphone/`; App Store Connect asks for 6.3″
+  (1206 × 2622): JPEG copies in `docs/screenshots/upload/`
 - iPad 13″ (2064 × 2752): `docs/screenshots/ipad/`
 
 Taken in the demo, so they show sample data only.
