@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import 'speaker.dart';
 
@@ -14,12 +14,19 @@ class ListenHandler extends BaseAudioHandler {
   }
 
   final Speaker speaker;
+  // ignore: unused_field
+  static AppLifecycleListener? _lifecycle; // kept for the app's lifetime
   String? _shown; // the paper and chapter on the lock screen now
 
   /// Connects [speaker] to the system's media controls (iOS only for now); quietly does nothing
   /// where that is not available.
   static Future<void> start(Speaker speaker) async {
     if (!Platform.isIOS) return;
+    // the natural voice reads only with the app in front (see Speaker.setInBackground)
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (s) =>
+          speaker.setInBackground(s == AppLifecycleState.hidden || s == AppLifecycleState.paused),
+    );
     try {
       await AudioService.init(
         builder: () => ListenHandler(speaker),

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -242,11 +243,15 @@ class Speaker extends ChangeNotifier {
 
   Future<void> _loop(int run) async {
     while (run == _run && state == ListenState.playing && index < pieces.length) {
-      if (neural != null) {
+      if (_useNeural) {
         try {
           if (!await _speakNeural(run)) return; // paused before playing, stopped or replaced
         } catch (e) {
-          if (run != _run || e is Cancelled) return; // a jump or stop dropped this sentence
+          if (run != _run) return; // a jump or stop dropped this sentence
+          if (e is Cancelled) {
+            if (_background) continue; // dropped on going to the background: the device's voice reads it
+            return;
+          }
           // the natural voice failed: go on with the device's voice
           neuralError = '$e'.replaceFirst('Exception: ', '');
           neural = null;
@@ -262,7 +267,7 @@ class Speaker extends ChangeNotifier {
         await _tts.speak(piece.substring(_from));
       }
       if (run != _run || state != ListenState.playing) {
-        if (neural == null) _from = _wordAt; // paused or sped up: go on at this word
+        if (!_useNeural) _from = _wordAt; // paused or sped up: go on at this word
         return;
       }
       _from = _wordAt = 0;
@@ -355,7 +360,7 @@ class Speaker extends ChangeNotifier {
     }
     _clearAhead(); // pieces made at the old speed
     notifyListeners();
-    if (state == ListenState.playing && neural == null) {
+    if (state == ListenState.playing && !_useNeural) {
       final run = ++_run; // the device's voice goes on at the word it reached, at the new speed
       _from = _wordAt;
       await _tts.stop();
@@ -395,13 +400,15 @@ class Speaker extends ChangeNotifier {
     final tail = cut == null ? null : _make(cut[1]); // made while the first part plays
     final path = await (head ?? _wav(i));
     // A piece made ahead should be ready when the previous one ends. If the listener keeps waiting,
-    // this device is too slow for the voice: the device's own voice takes over.
-    if (!first && wait.elapsed > const Duration(seconds: 2) && ++_stalls >= 3) {
+    // this device is too slow for the voice: the device's own voice takes over. Not with the app in
+    // the background (screen locked): iOS gives it less time there, and the device's voice would
+    // take over for good.
+    if (!first && _inFront && wait.elapsed > const Duration(seconds: 2) && ++_stalls >= 3) {
       throw Exception('${neural!.title} is too slow on this device, so the device voice reads instead.');
     }
     // made while this one plays: two ahead, so a short sentence never leaves a gap
-    for (final next in [i + 1, i + 2]) {
-      if (next < pieces.length) _wav(next).ignore();
+    for (var next = i + 1; !_background && next <= i + aheadCount && next < pieces.length; next++) {
+      _wav(next).ignore();
     }
     preparing = false;
     notifyListeners();
@@ -448,6 +455,35 @@ class Speaker extends ChangeNotifier {
           // already gone
         }
       }, onError: (_) {}).ignore();
+    }
+  }
+
+  /// Sentences the natural voice makes ahead of the one playing.
+  static const aheadCount = 2;
+
+  bool _background = false;
+
+  /// The natural voice reads only with the app in front.
+  bool get _useNeural => neural != null && !_background;
+
+  /// With the screen locked or another app in front, iOS allows an app less than one processor
+  /// core: the natural voice cannot keep up there, and iOS ends an app that keeps trying. So in the
+  /// background the device's own voice reads (it runs in the system, not in the app), from the
+  /// next sentence on; back in front, the natural voice takes over again.
+  void setInBackground(bool background) {
+    if (background == _background) return;
+    _background = background;
+    if (background) _clearAhead(keep: index); // stop making sentences ahead
+    notifyListeners();
+  }
+
+  /// True unless the app is in the background (or the screen locked).
+  static bool get _inFront {
+    try {
+      final s = WidgetsBinding.instance.lifecycleState;
+      return s == null || s == AppLifecycleState.resumed;
+    } catch (_) {
+      return true; // no app around it (tests)
     }
   }
 
@@ -660,7 +696,7 @@ class Speaker extends ChangeNotifier {
     final list = [
       for (final v in raw)
         if (v is Map) TtsVoice.fromMap(v.cast<String, dynamic>()),
-    ].where((v) => v.language == lang && !v.needsNetwork && !v.isNovelty).toList()
+    ].where((v) => v.language == lang && !v.needsNetwork && !v.isNovelty && !(Platform.isIOS && v.isSiri)).toList()
       ..sort((a, b) => b.score != a.score ? b.score.compareTo(a.score) : a.name.compareTo(b.name));
     return list;
   }
@@ -790,6 +826,10 @@ class TtsVoice {
   };
   bool get isNovelty => _novelty.contains(name);
   bool get isEloquence => (identifier ?? '').contains('eloquence');
+
+  /// Siri's voices: listed on iOS too, but apps cannot read with them there (iOS falls back to its
+  /// plainest voice), so the app leaves them out on iOS.
+  bool get isSiri => (identifier ?? '').contains('siri');
 
   int get score => switch (quality) {
         'premium' || 'very high' => 4,

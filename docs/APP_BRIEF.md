@@ -58,6 +58,14 @@ It is one Flutter codebase that runs on iPhone, iPad, Android, macOS and Windows
 - Speed from 0.75 to 2x, chapter and paragraph jumps, "read from here", subtitles and scrubbing.
   The sentence being read is marked in the PDF and followed word by word. The position is kept per
   paper. The player bar stays on every screen.
+- iOS: keeps reading with the screen locked, like a podcast; lock screen, Control Center,
+  headphones and car can play, pause and jump a paragraph. In the background the device's best
+  voice reads (a "Premium" voice from Settings → Accessibility → Spoken Content sounds best):
+  iOS allows a background app less than one processor core, too little for Kokoro, and ends an
+  app that uses more. Back in front, Kokoro takes over again.
+- Planned: Kokoro also in the background, from a store of sentences made ahead while the app is
+  open ("12 min ready"); made slowly under the limit in the background; the device's voice only
+  when the store runs out.
 
 ### 6. AI research assistant (bring your own key: Claude or OpenAI)
 Every task reads the paper against the user's **research profile** from Settings: topic, research
