@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api/mendeley_errors.dart';
@@ -13,13 +14,27 @@ import 'screens/saved_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'services/bug_report.dart';
+import 'services/demo.dart';
+import 'screens/demo_banner.dart';
 import 'theme.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  BugReports.watchErrors();
-  final app = await AppState.create();
-  runApp(DbaResearchApp(app: app));
+  // every HTTP client of the app goes through the switch: in the demo, Mendeley, Scopus and Claude
+  // are answered inside the app
+  http.runWithClient(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    BugReports.watchErrors();
+    final app = ValueNotifier(await AppState.create());
+    Demo.restart = () async {
+      final old = app.value;
+      app.value = await AppState.create();
+      await old.close();
+    };
+    runApp(ValueListenableBuilder(
+      valueListenable: app,
+      builder: (_, a, _) => DbaResearchApp(key: ObjectKey(a), app: a),
+    ));
+  }, SwitchingClient.new);
 }
 
 class DbaResearchApp extends StatelessWidget {
@@ -29,6 +44,7 @@ class DbaResearchApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+        navigatorKey: app.navigator,
         title: 'DBA Companion',
         debugShowCheckedModeBanner: false,
         theme: appTheme(Brightness.light),
@@ -41,7 +57,9 @@ class DbaResearchApp extends StatelessWidget {
           key: BugReports.boundary,
           child: Overlay.wrap(
             child: Column(children: [
-              Expanded(child: child!),
+              if (Demo.on) DemoBanner(navigator: app.navigator),
+              // the banner takes the room under the status bar
+              Expanded(child: Demo.on ? MediaQuery.removePadding(context: context, removeTop: true, child: child!) : child!),
               ListenBar(speaker: app.speaker),
             ]),
           ),

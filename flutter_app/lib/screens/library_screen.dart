@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'demo_banner.dart';
 import '../api/mendeley_errors.dart';
 import '../app_state.dart';
 import '../data/library_db.dart';
@@ -186,7 +187,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
           return _Message(
             icon: Icons.key,
             text: 'Enter your Mendeley app ID and secret in Settings to see your library here.',
-            action: FilledButton(onPressed: widget.openSettings, child: const Text('Open Settings')),
+            action: Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+              FilledButton(onPressed: widget.openSettings, child: const Text('Open Settings')),
+              OutlinedButton(onPressed: () => startDemo(context), child: const Text('Try the demo')),
+            ]),
           );
         }
         if (!app.signedIn) {

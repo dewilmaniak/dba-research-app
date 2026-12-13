@@ -8,6 +8,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'demo_banner.dart';
+import '../services/demo.dart';
 import '../api/ai.dart';
 
 import '../api/mendeley_auth.dart';
@@ -250,6 +252,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
               children: [
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.science_outlined),
+                    title: Text(Demo.on ? 'Demo is on' : 'Try the demo'),
+                    subtitle: Text(Demo.on
+                        ? 'Sample library, search and AI answers. Your own data comes back when you leave.'
+                        : 'Sample library, search and AI answers, without a Mendeley account or keys.'),
+                    trailing: Demo.on
+                        ? TextButton(onPressed: () => confirmLeaveDemo(context), child: const Text('Leave demo'))
+                        : FilledButton.tonal(onPressed: () => startDemo(context), child: const Text('Start')),
+                  ),
+                ),
                 if (MediaQuery.sizeOf(context).width < 760) ...[
              // phones have no sidebar: the WBS link is here
              Card(

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'demo_banner.dart';
+import '../services/demo.dart';
 import '../api/mendeley_errors.dart';
 import '../api/open_access.dart';
 import '../api/openalex.dart';
@@ -35,7 +37,8 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  final _q = TextEditingController();
+  // the demo starts with an example to search for
+  final _q = TextEditingController(text: Demo.on ? 'dynamic capabilities' : null);
   final _yearFrom = TextEditingController();
   final _yearTo = TextEditingController();
   final _minCites = TextEditingController();
@@ -228,6 +231,8 @@ class _SearchScreenState extends State<SearchScreen> {
                       const Text('Enter your Scopus API key in Settings to search.', textAlign: TextAlign.center),
                       const SizedBox(height: 16),
                       FilledButton(onPressed: widget.openSettings, child: const Text('Open Settings')),
+                      const SizedBox(height: 8),
+                      OutlinedButton(onPressed: () => startDemo(context), child: const Text('Try the demo')),
                     ]),
                   ),
                 )

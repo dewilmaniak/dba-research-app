@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show GlobalKey, NavigatorState;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -19,6 +20,7 @@ import 'data/library_db.dart';
 import 'data/rankings.dart';
 import 'data/research_db.dart';
 import 'services/ai_tasks.dart';
+import 'services/demo.dart';
 import 'services/pdf_inbox.dart';
 import 'services/secrets.dart';
 import 'services/speaker.dart';
@@ -59,9 +61,13 @@ class AppState extends ChangeNotifier {
   }) : speaker = speaker ?? Speaker();
 
   static Future<AppState> create() async {
+    final prefs = await SharedPreferences.getInstance();
+    Demo.load(prefs);
     final secrets = Secrets();
     final auth = MendeleyAuth(secrets);
-    final dir = await getApplicationSupportDirectory();
+    final home = await getApplicationSupportDirectory();
+    // the demo keeps its own database and files: the person's own are not touched
+    final dir = Demo.on ? (await Directory(await Demo.dir()).create(recursive: true)) : home;
     final library = LibraryDb.open(dir.path);
     final state = AppState(
       secrets: secrets,
@@ -70,8 +76,8 @@ class AppState extends ChangeNotifier {
       library: library,
       research: ResearchDb(library.db, p.join(dir.path, 'saved-pdfs')),
       rankings: Rankings(p.join(dir.path, 'rankings')),
-      prefs: await SharedPreferences.getInstance(),
-      speaker: Speaker(voicesDir: p.join(dir.path, 'voices')),
+      prefs: prefs,
+      speaker: Speaker(voicesDir: p.join(home.path, 'voices')),
     );
     await state.rankings.load();
     await state._seedRankings();
@@ -99,6 +105,9 @@ class AppState extends ChangeNotifier {
 
   final Secrets secrets;
   final MendeleyAuth auth;
+
+  /// The app's top navigator: for dialogs from places above it (the demo banner).
+  final navigator = GlobalKey<NavigatorState>();
   final MendeleyClient client;
   final LibraryDb library;
 
@@ -360,6 +369,14 @@ class AppState extends ChangeNotifier {
   void updatePaper(String id, Map<String, dynamic> patch) {
     library.updateDocument(id, patch);
     _changed();
+  }
+
+  /// Stops what runs in the background, before the app starts again with another state.
+  Future<void> close() async {
+    _syncTimer?.cancel();
+    _wantedTimer?.cancel();
+    await speaker.stop();
+    library.db.close();
   }
 
   Future<void> signOut() async {

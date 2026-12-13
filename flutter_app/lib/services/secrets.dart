@@ -61,7 +61,11 @@ class Secrets {
         : _storage.write(key: key, value: value);
   }
 
+  /// The demo's keys, while the demo is on: the person's own keys are neither read nor changed.
+  static Map<String, String>? demoValues;
+
   Future<String?> read(String key) async {
+    if (demoValues case final demo?) return demo[key];
     String? v;
     if (!_keychainBroken) {
       try {
@@ -77,6 +81,10 @@ class Secrets {
 
   Future<void> write(String key, String? value) async {
     final v = (value == null || value.isEmpty) ? null : value;
+    if (demoValues case final demo?) {
+      v == null ? demo.remove(key) : demo[key] = v;
+      return;
+    }
     if (!_keychainBroken) {
       try {
         await _kcWrite(key, v);
