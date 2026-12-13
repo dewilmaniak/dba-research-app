@@ -48,18 +48,18 @@ class ResearchProfile {
 
 // ---- auto-highlight ----
 
-/// What a highlighted passage is, with the highlight colour the app gives it.
+/// What a highlighted passage is. Every kind gets the AI's own colour, so AI highlights stand apart
+/// from the person's; the kind is shown when the highlight is opened.
 enum PassageKind {
-  finding('Finding', 1),
-  method('Method', 2),
-  definition('Definition', 0),
-  gap('Research gap', 3),
-  limitation('Limitation', 4);
+  finding('Finding'),
+  method('Method'),
+  definition('Definition'),
+  gap('Research gap'),
+  limitation('Limitation');
 
-  const PassageKind(this.label, this._colour);
+  const PassageKind(this.label);
   final String label;
-  final int _colour;
-  HighlightColor get colour => highlightColors[_colour];
+  HighlightColor get colour => aiHighlightColor;
 }
 
 class AiPassage {

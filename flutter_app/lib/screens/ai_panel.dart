@@ -214,13 +214,13 @@ class _AiPanelState extends State<AiPanel> {
       else
         Text('Highlights can be saved for papers in your Mendeley library.', style: t.bodySmall),
       const SizedBox(height: 8),
-      Wrap(spacing: 12, runSpacing: 4, children: [
-        for (final k in PassageKind.values)
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            _dot(k.colour.color),
-            const SizedBox(width: 4),
-            Text(k.label, style: t.labelSmall),
-          ]),
+      Row(children: [
+        _dot(aiHighlightColor.color),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text('AI highlights are violet, here and in Mendeley. Your own highlights never use violet.',
+              style: t.labelSmall),
+        ),
       ]),
       const SizedBox(height: 8),
       for (var i = 0; i < passages.length; i++)

@@ -333,8 +333,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
     });
   }
 
-  /// Highlights the passages the AI chose, each in the colour of its kind, with the AI's reason as
-  /// its note. Returns how many were found in the PDF; one already highlighted is not added again.
+  /// Highlights the passages the AI chose, in the AI's own colour (the kind and the reason are kept in
+  /// the AI results, not on the highlight). Returns how many were found in the PDF; one already highlighted is not added again.
   Future<int> _highlightPassages(List<AiPassage> passages) async {
     final doc = await _textDoc;
     final pages = doc.pages.length;
@@ -352,9 +352,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
         ];
         if (boxes.isEmpty) break;
         found++;
-        final already = _notes.any((a) =>
+        final already = _notes.where((a) =>
             a.type == AnnotationType.highlight && a.boxes.isNotEmpty && boxes.contains(a.boxes.first));
-        if (!already) {
+        // made by an earlier version in another colour: it gets the AI's colour now
+        for (final a in already) {
+          if (!isAiColour(a.color)) _app!.updateAnnotation(a.id, {'color': aiHighlightColor.toJson()});
+        }
+        if (already.isEmpty) {
           _app!.addAnnotation({
             'type': 'highlight',
             'document_id': widget.paper.id,
@@ -455,10 +459,25 @@ class _ReaderScreenState extends State<ReaderScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (quote.isNotEmpty)
               Text('“$quote”', maxLines: 4, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium),
+            if (isAiColour(a.color))
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(children: [
+                  Icon(Icons.auto_awesome, size: 16, color: Theme.of(context).colorScheme.primary),
+                  const SizedBox(width: 6),
+                  Text(ai == null ? 'AI highlight' : 'AI highlight · ${ai.kind.label}',
+                      style: Theme.of(context).textTheme.labelMedium),
+                ]),
+              ),
             if (a.text.isNotEmpty || ai != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
-                child: Text(a.text.isNotEmpty ? a.text : 'AI · ${ai!.kind.label}: ${ai.why}',
+                child: Text(a.text.isNotEmpty ? a.text : ai!.why, style: Theme.of(context).textTheme.bodySmall),
+              ),
+            if (isAiColour(a.color))
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('Pick a colour below to make it your own highlight.',
                     style: Theme.of(context).textTheme.bodySmall),
               ),
             const SizedBox(height: 12),
@@ -543,8 +562,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   /// Notes the AI highlighting made before it kept its reasons out of Mendeley (Mendeley had made
   /// those highlights notes): their text starts with "AI · ".
-  List<Annotation> get _aiNotes =>
-      [for (final a in _notes) if (a.type == AnnotationType.pageNote && a.text.startsWith('AI · ')) a];
+  /// ...and the highlights in the AI's colour.
+  List<Annotation> get _aiNotes => [
+        for (final a in _notes)
+          if (a.type == AnnotationType.pageNote && a.text.startsWith('AI · ') ||
+              a.type == AnnotationType.highlight && isAiColour(a.color))
+            a
+      ];
 
   /// Deletes the AI's notes after asking; the person's own notes and all highlights stay.
   Future<bool> _removeAiNotes() async {
@@ -553,10 +577,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Remove the AI notes?'),
-        content: Text('The ${all.length} note${all.length == 1 ? '' : 's'} starting with “AI ·” '
-            '${all.length == 1 ? 'is' : 'are'} deleted, here and in Mendeley. Your own notes and all highlights stay. '
-            'This cannot be undone. To get the passages back as highlights, use “Highlight in the PDF” in the AI panel.'),
+        title: const Text('Remove the AI marks?'),
+        content: Text('The ${all.length} violet AI highlight${all.length == 1 ? '' : 's'} and AI note'
+            '${all.length == 1 ? '' : 's'} ${all.length == 1 ? 'is' : 'are'} deleted, here and in Mendeley. '
+            'Your own highlights and notes stay. This cannot be undone; the AI panel can highlight the passages again.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(
@@ -571,7 +595,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     for (final a in all) {
       _app!.deleteAnnotation(a.id);
     }
-    _snack('${all.length} AI note${all.length == 1 ? '' : 's'} removed.');
+    _snack('${all.length} AI mark${all.length == 1 ? '' : 's'} removed.');
     return true;
   }
 
@@ -613,7 +637,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         TextButton.icon(
                           style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
                           icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                          label: Text('Remove AI notes (${_aiNotes.length})'),
+                          label: Text('Remove AI marks (${_aiNotes.length})'),
                           onPressed: () async {
                             if (await _removeAiNotes() && context.mounted) Navigator.pop(context);
                           },

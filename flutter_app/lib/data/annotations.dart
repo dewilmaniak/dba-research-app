@@ -91,7 +91,14 @@ class HighlightColor {
   Map<String, int> toJson() => {'r': r, 'g': g, 'b': b};
 }
 
-/// The colours offered in the reader; yellow is Mendeley's own default.
+/// The colour kept for the AI's highlights, here and in Mendeley: violet, which the reader never
+/// offers for the person's own highlights, so the two can always be told apart.
+const aiHighlightColor = HighlightColor('AI', 200, 170, 255);
+
+/// True if [c] is the AI's colour.
+bool isAiColour(Color c) => c.toARGB32() == aiHighlightColor.color.toARGB32();
+
+/// The colours offered in the reader for the person's own highlights; yellow is Mendeley's own default.
 const highlightColors = [
   HighlightColor('Yellow', 255, 245, 173),
   HighlightColor('Green', 220, 255, 176),

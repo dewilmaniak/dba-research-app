@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dba_research/api/ai.dart';
+import 'package:dba_research/data/annotations.dart';
 import 'package:dba_research/services/ai_tasks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -15,6 +16,15 @@ const _profile = ResearchProfile(
 );
 
 void main() {
+  test('AI highlights have their own colour, never offered for the person\'s highlights', () {
+    for (final k in PassageKind.values) {
+      expect(isAiColour(k.colour.color), isTrue);
+    }
+    for (final c in highlightColors) {
+      expect(isAiColour(c.color), isFalse);
+    }
+  });
+
   group('research profile', () {
     test('the shared instructions carry the topic and the criteria', () {
       expect(_profile.system, contains('Dynamic capabilities in family SMEs'));
