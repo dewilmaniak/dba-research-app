@@ -139,6 +139,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final paths = {for (final f in app.library.folderPaths()) f.$1: f.$2};
     final name = paths[folderId] ?? 'the folder';
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      // With an action, Flutter keeps the bar until tapped; let it time out.
+      persist: false,
+      duration: const Duration(seconds: 5),
       content: Text(move
           ? 'Moved to $name.${mouse ? ' Hold ⌥ while dropping to keep it in both.' : ''}'
           : 'Added to $name.'),
