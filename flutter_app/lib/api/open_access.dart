@@ -46,13 +46,13 @@ class OpenAccess {
   }
 }
 
-/// Where "Library" points: Warwick Library Search by default; {doi} and {doi_url} are filled in.
-const defaultLibraryLink = 'https://warwick.summon.serialssolutions.com/#!/search?q={doi}';
-
-/// The library link for one article. Without a DOI, a search link (one with {doi}) searches for the
-/// exact [title] instead; a link that needs the DOI itself ({doi_url} only) gives null.
+/// The library link for one article, from the user's [template] ({doi} and {doi_url} are filled in).
+/// Without a DOI, a search link (one with {doi}) searches for the exact [title] instead; a link that
+/// needs the DOI itself ({doi_url} only) gives null. Without a template: the publisher's page via the
+/// DOI, where a university login often gives access too.
 String? libraryLink(String template, String? doi, {String? title}) {
-  final t = template.isEmpty ? defaultLibraryLink : template;
+  final t = template.trim();
+  if (t.isEmpty) return doi == null ? null : 'https://doi.org/$doi';
   if (doi != null) {
     return t
         .replaceAll('{doi}', Uri.encodeComponent(doi))

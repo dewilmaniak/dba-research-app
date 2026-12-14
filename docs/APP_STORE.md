@@ -57,6 +57,8 @@ WHAT YOU NEED
   university's Scopus subscription)
 • For your library: a free Mendeley account and a Mendeley app ID, which you create once
 • For AI features: your own API key for Claude (Anthropic) or OpenAI. You pay the provider directly.
+• For journal ratings: the AJG and VHB lists, which you download from their publishers and import
+  in Settings
 
 PRIVATE BY DESIGN
 No account with us, no server of ours, no tracking, no ads. The app talks directly to the services
@@ -78,7 +80,7 @@ Scopus, Anthropic, OpenAI, the Chartered Association of Business Schools or VHB.
 - **Marketing URL**: (leave empty)
 - **Privacy Policy URL**: https://github.com/dewilmaniak/dba-research-app/blob/main/PRIVACY.md
   (only once PRIVACY.md is on `main`)
-- **Version**: 1.3.0, build 7
+- **Version**: 1.3.0, build 9 (no ranking lists in the app; no WBS/Warwick defaults)
 - **What's New** (first release): leave empty
 
 ## App Review Information

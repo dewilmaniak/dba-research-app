@@ -11,10 +11,14 @@ import 'package:http/testing.dart';
 
 void main() {
   test('library link: by DOI, else by the exact title in a library search', () {
-    expect(libraryLink('', '10.1/x'), 'https://warwick.summon.serialssolutions.com/#!/search?q=10.1%2Fx');
-    expect(libraryLink('', null, title: ' Cognitive  "Warfare" '),
-        'https://warwick.summon.serialssolutions.com/#!/search?q=%22Cognitive%20Warfare%22');
-    expect(libraryLink('', null), isNull);
+    const search = 'https://library.example/search?q={doi}';
+    expect(libraryLink(search, '10.1/x'), 'https://library.example/search?q=10.1%2Fx');
+    expect(libraryLink(search, null, title: ' Cognitive  "Warfare" '),
+        'https://library.example/search?q=%22Cognitive%20Warfare%22');
+    expect(libraryLink(search, null), isNull);
+    // no library set: the publisher's page via the DOI
+    expect(libraryLink('', '10.1/x'), 'https://doi.org/10.1/x');
+    expect(libraryLink('', null, title: 'X'), isNull);
     expect(libraryLink('https://resolver/?id={doi_url}', null, title: 'X'), isNull);
   });
 

@@ -232,8 +232,43 @@ class Rankings {
     return rl.journals;
   }
 
-  ({String? ajg, String? vhb}) rate({String? issn, String? eissn, String? journal}) => (
-        ajg: ajg.lookup([issn, eissn], journal),
-        vhb: vhb.lookup([issn, eissn], journal),
-      );
+  /// In the demo, only the few sample ratings below are used, so it looks the same for everyone.
+  bool sampleOnly = false;
+
+  bool get available => sampleOnly || loaded;
+
+  ({String? ajg, String? vhb}) rate({String? issn, String? eissn, String? journal}) {
+    final (a, v) = sampleOnly ? (_sampleAjg, _sampleVhb) : (ajg, vhb);
+    return (ajg: a.lookup([issn, eissn], journal), vhb: v.lookup([issn, eissn], journal));
+  }
+}
+
+/// Ratings of the journals in the demo only; the app ships no ranking lists (users import their own).
+final _sampleAjg = _sample({
+  '0001-8392': ('Administrative Science Quarterly', '4*'),
+  '0066-4308': ('Annual Review of Psychology', '4'),
+  '0021-9010': ('Journal of Applied Psychology', '4*'),
+  '0148-2963': ('Journal of Business Research', '3'),
+  '0149-2063': ('Journal of Management', '4*'),
+  '0963-8687': ('Journal of Strategic Information Systems', '4'),
+  '0024-6301': ('Long Range Planning', '4'),
+  '0143-2095': ('Strategic Management Journal', '4*'),
+});
+final _sampleVhb = _sample({
+  '0001-8392': ('Administrative Science Quarterly', 'A+'),
+  '0021-9010': ('Journal of Applied Psychology', 'A'),
+  '0148-2963': ('Journal of Business Research', 'B'),
+  '0149-2063': ('Journal of Management', 'A'),
+  '0963-8687': ('Journal of Strategic Information Systems', 'A'),
+  '0024-6301': ('Long Range Planning', 'B'),
+  '0143-2095': ('Strategic Management Journal', 'A+'),
+});
+
+RankingList _sample(Map<String, (String, String)> rows) {
+  final rl = RankingList();
+  for (final MapEntry(key: issn, value: (title, rating)) in rows.entries) {
+    rl.byIssn[normIssn(issn)!] = rating;
+    rl.byTitle[normTitle(title)] = rating;
+  }
+  return rl;
 }

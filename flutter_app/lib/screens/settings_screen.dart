@@ -265,17 +265,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 if (MediaQuery.sizeOf(context).width < 760) ...[
-             // phones have no sidebar: the WBS link is here
-             Card(
-               child: ListTile(
-                 leading: const Icon(Icons.event_note_rounded),
-                 title: const Text('Log a meeting with your supervisor'),
-                 subtitle: const Text('my.wbs.ac.uk'),
-                 trailing: const Icon(Icons.north_east_rounded, size: 18),
-                 onTap: () => launchUrl(Uri.parse('https://my.wbs.ac.uk/-/profile/me/mytutor/'),
-                     mode: LaunchMode.externalApplication),
+             // phones have no sidebar: the supervisor link, if set, is here
+             if (app.supervisorLink case final link?)
+               Card(
+                 child: ListTile(
+                   leading: const Icon(Icons.event_note_rounded),
+                   title: const Text('Log a meeting with your supervisor'),
+                   subtitle: Text(link.host),
+                   trailing: const Icon(Icons.north_east_rounded, size: 18),
+                   onTap: () => launchUrl(link, mode: LaunchMode.externalApplication),
+                 ),
                ),
-             ),
              Card(
                child: ListTile(
                  leading: const Icon(Icons.bug_report_outlined),
@@ -446,12 +446,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 4),
                   _prefField(Prefs.mendeleyFolder, 'Mendeley folder for new papers', app.mendeleyFolder),
                   _prefField(Prefs.unpaywallEmail, 'E-mail for Unpaywall (finds free PDFs)', app.unpaywallEmail),
-                  _prefField(Prefs.libraryLink, 'Library search link ({doi} is filled in)', app.libraryLinkTemplate),
+                  _prefField(Prefs.libraryLink, 'Library search link ({doi} is filled in)', app.libraryLinkTemplate,
+                      hint: 'e.g. https://yourlibrary.example/search?q={doi}'),
                   Text(
-                    'The library link opens your university library for papers without a free PDF. '
-                    'If the app cannot get the PDF there, it opens your browser and picks the download up from Downloads.',
+                    'The library link opens your university library for papers without a free PDF; without one, '
+                    'the publisher\'s page opens. If the app cannot get the PDF there, it opens your browser and '
+                    'picks the download up from Downloads.',
                     style: t.bodySmall,
                   ),
+                  const SizedBox(height: 12),
+                  _prefField(Prefs.supervisorLink, 'Supervisor meeting link (optional)',
+                      app.prefs.getString(Prefs.supervisorLink) ?? '',
+                      hint: 'Your university\'s page for logging supervisor meetings'),
                 ]),
               ],
             ),

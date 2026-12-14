@@ -190,12 +190,16 @@ class _HomeShellState extends State<HomeShell> {
     if (width >= 760) {
       return Scaffold(
         body: Row(children: [
-          _Sidebar(
-            destinations: _destinations,
-            selected: _tab,
-            onReportBug: _reportBug,
-            expanded: width >= 1100,
-            onSelect: _select,
+          ListenableBuilder(
+            listenable: widget.app,
+            builder: (context, _) => _Sidebar(
+              destinations: _destinations,
+              selected: _tab,
+              onReportBug: _reportBug,
+              supervisorLink: widget.app.supervisorLink,
+              expanded: width >= 1100,
+              onSelect: _select,
+            ),
           ),
           Expanded(child: body),
         ]),
@@ -227,6 +231,7 @@ class _Sidebar extends StatelessWidget {
     required this.expanded,
     required this.onSelect,
     required this.onReportBug,
+    required this.supervisorLink,
   });
 
   final List<(IconData, IconData, String)> destinations;
@@ -234,6 +239,7 @@ class _Sidebar extends StatelessWidget {
   final bool expanded;
   final ValueChanged<int> onSelect;
   final VoidCallback onReportBug;
+  final Uri? supervisorLink;
 
   @override
   Widget build(BuildContext context) {
@@ -277,9 +283,9 @@ class _Sidebar extends StatelessWidget {
           const Spacer(),
           _link(context, Icons.bug_report_outlined, 'Report bug', 'Bug', 'Send a screenshot and what went wrong',
               onReportBug, outside: false),
-          _link(context, Icons.event_note_rounded, 'Supervisor meeting', 'Supervisor',
-              'Log a meeting with your supervisor (WBS)',
-              () => launchUrl(supervisorMeetingUrl, mode: LaunchMode.externalApplication)),
+          if (supervisorLink case final link?)
+            _link(context, Icons.event_note_rounded, 'Supervisor meeting', 'Supervisor',
+                'Log a meeting with your supervisor', () => launchUrl(link, mode: LaunchMode.externalApplication)),
           const SizedBox(height: 2),
           _item(context, destinations.length - 1, destinations.last.$1, destinations.last.$2, destinations.last.$3),
           const SizedBox(height: 14),
@@ -363,6 +369,3 @@ class _Sidebar extends StatelessWidget {
     );
   }
 }
-
-/// WBS: log a meeting with your supervisor (personal tutor) in my.wbs.
-final supervisorMeetingUrl = Uri.parse('https://my.wbs.ac.uk/-/profile/me/mytutor/');

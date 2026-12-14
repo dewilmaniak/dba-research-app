@@ -264,7 +264,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         child: Text(
                           '${_result!.total} results in Scopus, ${_result!.articles.length} fetched, ${shown.length} shown'
                           '${_quality > 0 ? ' with journal quality ${levelLabel[_quality]}' : ''}.'
-                          '${_quality > 0 && !app.rankings.loaded ? ' No ranking lists loaded yet: import them in Settings.' : ''}'
+                          '${_quality > 0 && !app.rankings.available ? ' No ranking lists loaded yet: import them in Settings.' : ''}'
                           '${_abstractsNote()}',
                           style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                         ),

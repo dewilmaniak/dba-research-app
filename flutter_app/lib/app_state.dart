@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show GlobalKey, NavigatorState;
-import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -31,6 +30,7 @@ class Prefs {
   static const unpaywallEmail = 'unpaywall_email';
   static const mendeleyFolder = 'mendeley_folder';
   static const libraryLink = 'library_link_template';
+  static const supervisorLink = 'supervisor_link';
   static const keepPdfsOffline = 'keep_pdfs_offline';
   static const aiProvider = 'ai_provider';
   static const openAiModel = 'ai_openai_model';
@@ -81,28 +81,28 @@ class AppState extends ChangeNotifier {
       speaker: Speaker(voicesDir: p.join(home.path, 'voices')),
     );
     await state.rankings.load();
-    await state._seedRankings();
+    state.rankings.sampleOnly = Demo.on;
+    // builds before 9 put the ranking lists in this folder on every start: so it marks an upgrade
+    await state._keepOldLinks(upgrade: Directory(p.join(home.path, 'rankings')).existsSync());
     state.speaker.prepareNeural(); // the English voice, once, in the background
     await ListenHandler.start(state.speaker); // lock screen and headphone controls
     await state.refreshLogin();
     return state;
   }
 
-  /// Copies the ranking lists that come with the app, unless the user imported their own.
-  Future<void> _seedRankings() async {
-    try {
-      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-      final lists = <RankingKind, List<int>>{};
-      for (final kind in RankingKind.values) {
-        final asset = 'assets/rankings/${kind.name}.csv';
-        if (manifest.listAssets().contains(asset)) {
-          lists[kind] = (await rootBundle.load(asset)).buffer.asUint8List();
-        }
+  /// Before 1.3.0 (9) the library and supervisor links had Warwick defaults; installs from then
+  /// keep them as their own settings. New installs start without.
+  Future<void> _keepOldLinks({required bool upgrade}) async {
+    if (Demo.on || (prefs.getBool('links_kept') ?? false)) return;
+    if (upgrade) {
+      if (!prefs.containsKey(Prefs.libraryLink)) {
+        await prefs.setString(Prefs.libraryLink, 'https://warwick.summon.serialssolutions.com/#!/search?q={doi}');
       }
-      await rankings.seed(lists);
-    } catch (_) {
-      // no bundled lists: the user imports them in Settings
+      if (!prefs.containsKey(Prefs.supervisorLink)) {
+        await prefs.setString(Prefs.supervisorLink, 'https://my.wbs.ac.uk/-/profile/me/mytutor/');
+      }
     }
+    await prefs.setBool('links_kept', true);
   }
 
   final Secrets secrets;
@@ -159,7 +159,14 @@ class AppState extends ChangeNotifier {
     return provider == AiProvider.claude ? ClaudeClient(key) : OpenAiClient(key, model: openAiModel);
   };
 
-  String get libraryLinkTemplate => prefs.getString(Prefs.libraryLink) ?? defaultLibraryLink;
+  String get libraryLinkTemplate => prefs.getString(Prefs.libraryLink) ?? '';
+
+  /// An optional link of the user's own, e.g. their university's page for logging supervisor meetings.
+  Uri? get supervisorLink {
+    final s = prefs.getString(Prefs.supervisorLink)?.trim() ?? '';
+    final u = Uri.tryParse(s);
+    return s.isEmpty || u == null || !u.hasScheme ? null : u;
+  }
 
   Future<void> setPref(String key, String value) async {
     value.trim().isEmpty ? await prefs.remove(key) : await prefs.setString(key, value.trim());
