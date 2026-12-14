@@ -877,6 +877,32 @@ class _ReaderScreenState extends State<ReaderScreen> {
           params: PdfViewerParams(
             pagePaintCallbacks: [_paint],
             onGeneralTap: _onTap,
+            // A thumb on the right to drag through the document; shows the page.
+            viewerOverlayBuilder: (context, size, handleLinkTap) => [
+              PdfViewerScrollThumb(
+                controller: _controller,
+                orientation: ScrollbarOrientation.right,
+                thumbSize: const Size(40, 32),
+                margin: 4,
+                thumbBuilder: (context, thumbSize, pageNumber, controller) {
+                  final scheme = Theme.of(context).colorScheme;
+                  return DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHighest.withAlpha(235),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: scheme.outlineVariant),
+                      boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 3, offset: Offset(0, 1))],
+                    ),
+                    child: Center(
+                      child: Text(
+                        pageNumber?.toString() ?? '',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: scheme.onSurface),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
             buildContextMenu: _annotating ? _contextMenu : null,
             textSelectionParams: PdfTextSelectionParams(
               onTextSelectionChange: (sel) {
