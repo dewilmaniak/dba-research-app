@@ -10,9 +10,12 @@ Hello,
 thank you for the review. Here is the information you asked for.
 
 **1. Screen recording**
-Attached. It was recorded on an iPhone running the latest iOS and starts with launching the app.
-It shows the typical flow in the built-in demo: library, reading and highlighting a PDF, listening,
-the AI features and search. The app has no account registration, login or account deletion of its
+Attached. It shows a physical iPhone running the latest iOS (captured via iPhone Mirroring on a
+Mac) and starts with launching the app. The built-in demo (Settings → "Try the demo") was switched
+on beforehand, so no personal account data appears. It shows the typical flow: search with the
+journal rating filter and saving a result, the library, a paper's details, listening to the
+abstract, the PDF reader, and the AI features (finding and highlighting the important passages,
+screening the paper), then Settings. The app has no account registration, login or account deletion of its
 own, no user-generated content that other people can see, and no paid content.
 
 **2. Purpose and target audience**
