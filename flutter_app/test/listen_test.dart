@@ -74,6 +74,32 @@ void main() {
     });
   });
 
+  group('words split at a line end', () {
+    test('PDFium marks the hyphen as U+0002 and drops the line break', () {
+      expect(joinLineEndHyphens('environmental sus\u0002tainability and mainte\u0002nance'),
+          'environmental sustainability and maintenance');
+    });
+    test('a hyphen with a line break, also after spaces and with letters beyond a-z', () {
+      expect(joinLineEndHyphens('capa-\nbilities, capa- \n bilities, Unterneh-\nmensführung, über-\nprüfen'),
+          'capabilities, capabilities, Unternehmensführung, überprüfen');
+    });
+    test('a soft hyphen at a line end', () {
+      expect(joinLineEndHyphens('organi\u00AD\nsation'), 'organisation');
+    });
+    test('a compound keeps its hyphen', () {
+      expect(joinLineEndHyphens('decision\u0002making and rules\u0002based email'),
+          'decision-making and rules-based email');
+      // written with a hyphen elsewhere in the paper
+      expect(joinLineEndHyphens('context\u0002awareness ... context-awareness'),
+          'context-awareness ... context-awareness');
+    });
+    test('the text read aloud has no U+0002 left', () {
+      final a = articleFromText('Firms need dynamic capa\u0002bilities to sense and seize.\n$_body');
+      expect(a.text, contains('capabilities'));
+      expect(a.text.contains('\u0002'), isFalse);
+    });
+  });
+
   group('paragraphs', () {
     test('control characters in the PDF text (as in some APA PDFs) do not break the headings', () {
       final raw = [

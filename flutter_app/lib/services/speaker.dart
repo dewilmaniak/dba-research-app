@@ -784,9 +784,7 @@ String guessLanguage(String text) {
 Future<String> articleText(String path) async => (await readArticle(path)).text;
 
 String cleanArticleText(String raw) {
-  var t = raw
-      .replaceAll('\r', '\n')
-      .replaceAllMapped(RegExp(r'(\w)-\n(\w)'), (m) => '${m[1]}${m[2]}'); // "capa-\nbilities"
+  var t = joinLineEndHyphens(raw.replaceAll('\r', '\n'));
   // the last "References" heading in the second half of the text starts the reference list
   final heading = RegExp(r'^\s*(references|bibliography|literature cited|literatur|literaturverzeichnis|参考文献)\s*$',
       caseSensitive: false, multiLine: true);
@@ -794,6 +792,28 @@ String cleanArticleText(String raw) {
   if (cut != null) t = t.substring(0, cut.start);
   return t.replaceAll(RegExp(r'[ \t]*\n[ \t]*'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 }
+
+/// Words split by a hyphen at the end of a line, made whole again: "sus-|tainability" becomes
+/// "sustainability", while "decision-|making" keeps its hyphen when [text] has "decision-making"
+/// elsewhere or the second part usually stands in a compound. PDFium gives such a hyphen as U+0002
+/// and drops the line break; other PDFs keep a hyphen (or a soft hyphen) and the line break.
+String joinLineEndHyphens(String text) {
+  final split = RegExp(r'(\p{L}+)(?:\u0002|[-\u00AD\u2010][ \t]*\n)[ \t]*(\p{L}+)', unicode: true);
+  return text.replaceAllMapped(split, (m) {
+    final a = m[1]!, b = m[2]!;
+    final hyphenated = '$a-$b';
+    if (_compoundEnds.contains(b.toLowerCase()) || text.contains(hyphenated)) return hyphenated;
+    return '$a$b';
+  });
+}
+
+/// Second parts that usually follow a hyphen ("decision-making", "evidence-based").
+const _compoundEnds = {
+  'based', 'making', 'maker', 'makers', 'oriented', 'related', 'driven', 'specific', 'level', 'term',
+  'scale', 'wide', 'like', 'focused', 'centred', 'centered', 'owned', 'led', 'crafted', 'known',
+  'free', 'intensive', 'efficient', 'sensitive', 'aware', 'dependent', 'reported', 'rated', 'sized',
+  'made', 'friendly', 'enabled', 'powered', 'generated',
+};
 
 /// A voice of the device's speech engine.
 class TtsVoice {

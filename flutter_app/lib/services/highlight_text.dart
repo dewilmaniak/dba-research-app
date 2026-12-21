@@ -3,6 +3,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../data/annotations.dart';
 import '../data/pdf_positions.dart';
 import 'article.dart';
+import 'speaker.dart';
 
 /// The words under a highlight, read from the PDF (Mendeley keeps no text with a highlight).
 Future<String> highlightQuote(PdfDocument doc, Annotation a) async {
@@ -19,11 +20,10 @@ Future<String> highlightQuote(PdfDocument doc, Annotation a) async {
 }
 
 /// One line of words: line ends joined, a word split by a hyphen at a line end made whole.
-String cleanQuote(String s) =>
-    s
-        .replaceAllMapped(RegExp(r'(\p{Ll})[-­]\s+(\p{Ll})', unicode: true), (m) => '${m[1]}${m[2]}')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+String cleanQuote(String s) => joinLineEndHyphens(s.replaceAll('\r', '\n'))
+    .replaceAllMapped(RegExp(r'(\p{Ll})[-\u00AD]\s+(\p{Ll})', unicode: true), (m) => '${m[1]}${m[2]}')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
 
 /// Highlights in reading order: by page, then from the top of the page down.
 List<Annotation> inReadingOrder(Iterable<Annotation> notes) => [...notes]..sort((a, b) {
